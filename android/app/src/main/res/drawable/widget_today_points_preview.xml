@@ -1,32 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    
-    <!-- 1. Background Card -->
-    <item>
-        <shape android:shape="rectangle">
-            <size android:width="160dp" android:height="90dp" />
-            <corners android:radius="16dp" />
-            <solid android:color="#1E293B" />
-            <stroke android:width="1.2dp" android:color="#334155" />
-        </shape>
-    </item>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="100dp"
+    android:viewportWidth="300"
+    android:viewportHeight="100">
 
-    <!-- 2. Centered Accent Box -->
-    <item
-        android:width="44dp"
-        android:height="44dp"
-        android:gravity="center">
-        <shape android:shape="rectangle">
-            <corners android:radius="12dp" />
-            <solid android:color="#2610B981" />
-        </shape>
-    </item>
+    <!-- Dark Slate 3x1 Card -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.5"
+        android:pathData="M16,1 L284,1 A15,15 0 0,1 299,16 L299,84 A15,15 0 0,1 284,99 L16,99 A15,15 0 0,1 1,84 L1,16 A15,15 0 0,1 16,1 Z" />
 
-    <!-- 3. Centered Target Icon -->
-    <item
-        android:drawable="@drawable/ic_widget_target"
-        android:width="26dp"
-        android:height="26dp"
-        android:gravity="center" />
+    <!-- Big Faded Top-Left Target Watermark -->
+    <group>
+        <clip-path android:pathData="M16,1.5 L284,1.5 L284,98.5 L1.5,98.5 L1.5,16 A14.5,14.5 0 0,1 16,1.5 Z" />
+        <group
+            android:translateX="-8"
+            android:translateY="-8"
+            android:scaleX="2.7"
+            android:scaleY="2.7">
+            <path android:fillColor="#00000000" android:strokeColor="#10B981" android:strokeAlpha="0.11" android:strokeWidth="1.9" android:pathData="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z" />
+            <path android:fillColor="#00000000" android:strokeColor="#10B981" android:strokeAlpha="0.11" android:strokeWidth="1.9" android:pathData="M12,6 A6,6 0 1,0 12,18 A6,6 0 1,0 12,6 Z" />
+            <path android:fillColor="#10B981" android:fillAlpha="0.11" android:pathData="M12,10 A2,2 0 1,0 12,14 A2,2 0 1,0 12,10 Z" />
+        </group>
+    </group>
 
-</layer-list>
+    <!-- Header: Small Target Badge + Title/Subtitle Bars -->
+    <path android:fillColor="#2610B981" android:pathData="M18,12 L36,12 A6,6 0 0,1 42,18 L42,36 A6,6 0 0,1 36,42 L18,42 A6,6 0 0,1 12,36 L12,18 A6,6 0 0,1 18,12 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#10B981" android:strokeWidth="1.8" android:pathData="M27,19.5 A7.5,7.5 0 1,0 27.01,19.5 Z" />
+    <path android:fillColor="#10B981" android:pathData="M27,24.5 A2.5,2.5 0 1,0 27.01,24.5 Z" />
+
+    <path android:fillColor="#FFFFFF" android:pathData="M53,16 L138,16 A3,3 0 0,1 141,19 L141,21 A3,3 0 0,1 138,24 L53,24 A3,3 0 0,1 50,21 L50,19 A3,3 0 0,1 53,16 Z" />
+    <path android:fillColor="#64748B" android:pathData="M52.5,30 L104,30 A2.5,2.5 0 0,1 106.5,32.5 L106.5,33.5 A2.5,2.5 0 0,1 104,36 L52.5,36 A2.5,2.5 0 0,1 50,33.5 L50,32.5 A2.5,2.5 0 0,1 52.5,30 Z" />
+
+    <!-- Right Digital Value "85" + Unit Pill -->
+    <path android:fillColor="#10B981" android:pathData="M236,14 L264,14 A4,4 0 0,1 268,18 L268,34 A4,4 0 0,1 264,38 L236,38 A4,4 0 0,1 232,34 L232,18 A4,4 0 0,1 236,14 Z" />
+    <path android:fillColor="#64748B" android:pathData="M274,23 L286,23 A2.5,2.5 0 0,1 288.5,25.5 L288.5,29.5 A2.5,2.5 0 0,1 286,32 L274,32 A2.5,2.5 0 0,1 271.5,29.5 L271.5,25.5 A2.5,2.5 0 0,1 274,23 Z" />
+
+    <!-- Bottom Target Meta Row -->
+    <path android:fillColor="#94A3B8" android:pathData="M14,64 L118,64 A2.5,2.5 0 0,1 120.5,66.5 L120.5,67.5 A2.5,2.5 0 0,1 118,70 L14,70 A2.5,2.5 0 0,1 11.5,67.5 L11.5,66.5 A2.5,2.5 0 0,1 14,64 Z" />
+    <path android:fillColor="#10B981" android:pathData="M266,64 L286,64 A2.5,2.5 0 0,1 288.5,66.5 L288.5,67.5 A2.5,2.5 0 0,1 286,70 L266,70 A2.5,2.5 0 0,1 263.5,67.5 L263.5,66.5 A2.5,2.5 0 0,1 266,64 Z" />
+
+    <!-- Progress Bar Track + Green Fill -->
+    <path android:fillColor="#0F172A" android:strokeColor="#334155" android:strokeWidth="1" android:pathData="M16,78 L284,78 A4.5,4.5 0 0,1 288.5,82.5 L288.5,83.5 A4.5,4.5 0 0,1 284,88 L16,88 A4.5,4.5 0 0,1 11.5,83.5 L11.5,82.5 A4.5,4.5 0 0,1 16,78 Z" />
+    <path android:fillColor="#10B981" android:pathData="M16,78.5 L242,78.5 A4,4 0 0,1 246,82.5 L246,83.5 A4,4 0 0,1 242,87.5 L16,87.5 A4,4 0 0,1 12,83.5 L12,82.5 A4,4 0 0,1 16,78.5 Z" />
+
+</vector>

@@ -23,6 +23,7 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
     public static class DailyActivitiesViewsFactory implements RemoteViewsService.RemoteViewsFactory {
         private final Context context;
         private final List<JSONObject> items = new ArrayList<>();
+        private boolean isDark = true;
 
         public DailyActivitiesViewsFactory(Context context, Intent intent) {
             this.context = context;
@@ -52,6 +53,7 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
             items.clear();
             try {
                 SharedPreferences prefs = context.getSharedPreferences(DailyActivitiesWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+                isDark = WidgetThemeHelper.isDarkMode(context);
                 String json = prefs.getString(DailyActivitiesWidgetProvider.KEY_ACTIVITIES_LIST_JSON, "[]");
                 if (json != null && !json.trim().isEmpty()) {
                     JSONArray array = new JSONArray(json);
@@ -86,6 +88,9 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
                 JSONObject item = items.get(position);
                 if (item == null) return null;
 
+                views.setInt(R.id.widget_item_root, "setBackgroundResource",
+                        isDark ? R.drawable.widget_item_bg : R.drawable.widget_item_bg_light);
+
                 String timeText = item.optString("timeText", "00:00");
                 String name = item.optString("name", "").trim();
                 if (name.isEmpty()) {
@@ -100,19 +105,22 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
                 boolean isGoal = item.optBoolean("isGoal", false);
 
                 views.setTextViewText(R.id.item_time, timeText);
-                // Do NOT show Activity code: show activity name only
+                views.setTextColor(R.id.item_time, isDark ? 0xFF94A3B8 : 0xFF64748B);
                 views.setTextViewText(R.id.item_activity, name);
+                views.setTextColor(R.id.item_debit, isDark ? 0xFFEF4444 : 0xFFDC2626);
+                views.setTextColor(R.id.item_credit, isDark ? 0xFF10B981 : 0xFF059669);
+                views.setTextColor(R.id.item_description, isDark ? 0xFF94A3B8 : 0xFF475569);
 
-                // Goal styling: "if any goal appere then text =Meal and pts becom green"
+                // Goal styling: green for goals, normal theme colors otherwise
                 if (isGoal) {
-                    views.setTextColor(R.id.item_activity, 0xFF10B981); // Green
-                    views.setTextColor(R.id.item_points, 0xFF10B981);   // Green
+                    int green = isDark ? 0xFF10B981 : 0xFF059669;
+                    views.setTextColor(R.id.item_activity, green);
+                    views.setTextColor(R.id.item_points, green);
                 } else {
-                    views.setTextColor(R.id.item_activity, 0xFFFFFFFF); // White
-                    views.setTextColor(R.id.item_points, 0xFF38BDF8);   // Blue
+                    views.setTextColor(R.id.item_activity, isDark ? 0xFFFFFFFF : 0xFF0F172A);
+                    views.setTextColor(R.id.item_points, isDark ? 0xFF38BDF8 : 0xFF2563EB);
                 }
 
-                // Debit: "if debit = 0 then deont show"
                 if (debit > 0 && !debitText.isEmpty()) {
                     views.setTextViewText(R.id.item_debit, debitText);
                     views.setViewVisibility(R.id.item_debit, View.VISIBLE);
@@ -120,7 +128,6 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
                     views.setViewVisibility(R.id.item_debit, View.GONE);
                 }
 
-                // Credit: "if credit = 0 then dont show the -0 or +0 text"
                 if (credit > 0 && !creditText.isEmpty()) {
                     views.setTextViewText(R.id.item_credit, creditText);
                     views.setViewVisibility(R.id.item_credit, View.VISIBLE);
@@ -128,7 +135,6 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
                     views.setViewVisibility(R.id.item_credit, View.GONE);
                 }
 
-                // Points UI
                 views.setTextViewText(R.id.item_points, pointsText);
 
                 if (description.length() > 0) {
@@ -138,8 +144,10 @@ public class DailyActivitiesWidgetService extends RemoteViewsService {
                     views.setViewVisibility(R.id.item_description, View.GONE);
                 }
 
-                // Fill-in intent so clicking any row launches the app
                 Intent fillInIntent = new Intent();
+                fillInIntent.putExtra("widget_target", "daily_activity_item");
+                fillInIntent.putExtra("entry_id", item.optString("id", ""));
+                fillInIntent.putExtra("date", item.optString("date", ""));
                 views.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent);
 
             } catch (Exception e) {

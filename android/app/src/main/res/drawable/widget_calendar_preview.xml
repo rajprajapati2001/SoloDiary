@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="280dp"
+    android:height="150dp"
+    android:viewportWidth="280"
+    android:viewportHeight="150">
+
+    <!-- Card Background (4x2) -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.5"
+        android:pathData="M16,1 L264,1 A15,15 0 0,1 279,16 L279,134 A15,15 0 0,1 264,149 L16,149 A15,15 0 0,1 1,134 L1,16 A15,15 0 0,1 16,1 Z" />
+
+    <!-- Big Faded Top-Left CalendarDays Watermark -->
+    <group>
+        <clip-path android:pathData="M16,1.5 L264,1.5 L264,148.5 L1.5,148.5 L1.5,16 A14.5,14.5 0 0,1 16,1.5 Z" />
+        <group
+            android:translateX="-10"
+            android:translateY="-10"
+            android:scaleX="3.6"
+            android:scaleY="3.6">
+            <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeAlpha="0.10" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,4 L19,4 A2,2 0 0,1 21,6 L21,20 A2,2 0 0,1 19,22 L5,22 A2,2 0 0,1 3,20 L3,6 A2,2 0 0,1 5,4 Z" />
+            <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeAlpha="0.10" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M16,2 L16,6 M8,2 L8,6 M3,10 L21,10" />
+            <path android:fillColor="#60A5FA" android:fillAlpha="0.10" android:pathData="M7,13 L9,13 L9,15 L7,15 Z M11,13 L13,13 L13,15 L11,15 Z M15,13 L17,13 L17,15 L15,15 Z M7,17 L9,17 L9,19 L7,19 Z M11,17 L13,17 L13,19 L11,19 Z M15,17 L17,17 L17,19 L15,19 Z" />
+        </group>
+    </group>
+
+    <!-- Header: Blue Badge + CalendarDays Icon + Month Title + Points -->
+    <path android:fillColor="#263B82F6" android:pathData="M16,10 L30,10 A4,4 0 0,1 34,14 L34,28 A4,4 0 0,1 30,32 L16,32 A4,4 0 0,1 12,28 L12,14 A4,4 0 0,1 16,10 Z" />
+    <group
+        android:translateX="15.5"
+        android:translateY="13.5"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
+        <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,4 L19,4 A2,2 0 0,1 21,6 L21,20 A2,2 0 0,1 19,22 L5,22 A2,2 0 0,1 3,20 L3,6 A2,2 0 0,1 5,4 Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeWidth="2.1" android:strokeLineCap="round" android:pathData="M16,2 L16,6 M8,2 L8,6 M3,10 L21,10" />
+        <path android:fillColor="#60A5FA" android:pathData="M7,13 L9,13 L9,15 L7,15 Z M11,13 L13,13 L13,15 L11,15 Z M15,13 L17,13 L17,15 L15,15 Z" />
+        <path android:fillColor="#10B981" android:pathData="M7,17 L9,17 L9,19 L7,19 Z" />
+        <path android:fillColor="#60A5FA" android:pathData="M11,17 L13,17 L13,19 L11,19 Z M15,17 L17,17 L17,19 L15,19 Z" />
+    </group>
+
+    <path android:fillColor="#FFFFFF" android:pathData="M44,17 L134,17 A3,3 0 0,1 137,20 L137,22 A3,3 0 0,1 134,25 L44,25 A3,3 0 0,1 41,22 L41,20 A3,3 0 0,1 44,17 Z" />
+    <path android:fillColor="#60A5FA" android:pathData="M214,17 L264,17 A3,3 0 0,1 267,20 L267,22 A3,3 0 0,1 264,25 L214,25 A3,3 0 0,1 211,22 L211,20 A3,3 0 0,1 214,17 Z" />
+
+    <!-- Inner Calendar Box -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.2"
+        android:pathData="M20,38 L260,38 A8,8 0 0,1 268,46 L268,132 A8,8 0 0,1 260,140 L20,140 A8,8 0 0,1 12,132 L12,46 A8,8 0 0,1 20,38 Z" />
+
+    <!-- Sample Calendar Grid Tiles (3 rows of 7 columns fitting 4x2) -->
+    <!-- Row 1 -->
+    <path android:fillColor="#1E293B" android:pathData="M22,50 L49,50 A4,4 0 0,1 53,54 L53,70 A4,4 0 0,1 49,74 L22,74 A4,4 0 0,1 18,70 L18,54 A4,4 0 0,1 22,50 Z" />
+    <path android:fillColor="#10B981" android:pathData="M57,50 L84,50 A4,4 0 0,1 88,54 L88,70 A4,4 0 0,1 84,74 L57,74 A4,4 0 0,1 53,70 L53,54 A4,4 0 0,1 57,50 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M92,50 L119,50 A4,4 0 0,1 123,54 L123,70 A4,4 0 0,1 119,74 L92,74 A4,4 0 0,1 88,70 L88,54 A4,4 0 0,1 92,50 Z" />
+    <path android:fillColor="#2563EB" android:strokeColor="#60A5FA" android:strokeWidth="1" android:pathData="M127,50 L154,50 A4,4 0 0,1 158,54 L158,70 A4,4 0 0,1 154,74 L127,74 A4,4 0 0,1 123,70 L123,54 A4,4 0 0,1 127,50 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M162,50 L189,50 A4,4 0 0,1 193,54 L193,70 A4,4 0 0,1 189,74 L162,74 A4,4 0 0,1 158,70 L158,54 A4,4 0 0,1 162,50 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M197,50 L224,50 A4,4 0 0,1 228,54 L228,70 A4,4 0 0,1 224,74 L197,74 A4,4 0 0,1 193,70 L193,54 A4,4 0 0,1 197,50 Z" />
+    <path android:fillColor="#141E33" android:pathData="M232,50 L258,50 A4,4 0 0,1 262,54 L262,70 A4,4 0 0,1 258,74 L232,74 A4,4 0 0,1 228,70 L228,54 A4,4 0 0,1 232,50 Z" />
+
+    <!-- Row 2 -->
+    <path android:fillColor="#1E293B" android:pathData="M22,79 L49,79 A4,4 0 0,1 53,83 L53,99 A4,4 0 0,1 49,103 L22,103 A4,4 0 0,1 18,99 L18,83 A4,4 0 0,1 22,79 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M57,79 L84,79 A4,4 0 0,1 88,83 L88,99 A4,4 0 0,1 84,103 L57,103 A4,4 0 0,1 53,99 L53,83 A4,4 0 0,1 57,79 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M92,79 L119,79 A4,4 0 0,1 123,83 L123,99 A4,4 0 0,1 119,103 L92,103 A4,4 0 0,1 88,99 L88,83 A4,4 0 0,1 92,79 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M127,79 L154,79 A4,4 0 0,1 158,83 L158,99 A4,4 0 0,1 154,103 L127,103 A4,4 0 0,1 123,99 L123,83 A4,4 0 0,1 127,79 Z" />
+    <path android:fillColor="#10B981" android:pathData="M162,79 L189,79 A4,4 0 0,1 193,83 L193,99 A4,4 0 0,1 189,103 L162,103 A4,4 0 0,1 158,99 L158,83 A4,4 0 0,1 162,79 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M197,79 L224,79 A4,4 0 0,1 228,83 L228,99 A4,4 0 0,1 224,103 L197,103 A4,4 0 0,1 193,99 L193,83 A4,4 0 0,1 197,79 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M232,79 L258,79 A4,4 0 0,1 262,83 L262,99 A4,4 0 0,1 258,103 L232,103 A4,4 0 0,1 228,99 L228,83 A4,4 0 0,1 232,79 Z" />
+
+    <!-- Row 3 -->
+    <path android:fillColor="#141E33" android:pathData="M22,108 L49,108 A4,4 0 0,1 53,112 L53,128 A4,4 0 0,1 49,132 L22,132 A4,4 0 0,1 18,128 L18,112 A4,4 0 0,1 22,108 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M57,108 L84,108 A4,4 0 0,1 88,112 L88,128 A4,4 0 0,1 84,132 L57,132 A4,4 0 0,1 53,128 L53,112 A4,4 0 0,1 57,108 Z" />
+    <path android:fillColor="#141E33" android:pathData="M92,108 L119,108 A4,4 0 0,1 123,112 L123,128 A4,4 0 0,1 119,132 L92,132 A4,4 0 0,1 88,128 L88,112 A4,4 0 0,1 92,108 Z" />
+    <path android:fillColor="#141E33" android:pathData="M127,108 L154,108 A4,4 0 0,1 158,112 L158,128 A4,4 0 0,1 154,132 L127,132 A4,4 0 0,1 123,128 L123,112 A4,4 0 0,1 127,108 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M162,108 L189,108 A4,4 0 0,1 193,112 L193,128 A4,4 0 0,1 189,132 L162,132 A4,4 0 0,1 158,128 L158,112 A4,4 0 0,1 162,108 Z" />
+    <path android:fillColor="#141E33" android:pathData="M197,108 L224,108 A4,4 0 0,1 228,112 L228,128 A4,4 0 0,1 224,132 L197,132 A4,4 0 0,1 193,128 L193,112 A4,4 0 0,1 197,108 Z" />
+    <path android:fillColor="#141E33" android:pathData="M232,108 L258,108 A4,4 0 0,1 262,112 L262,128 A4,4 0 0,1 258,132 L232,132 A4,4 0 0,1 228,128 L228,112 A4,4 0 0,1 232,108 Z" />
+
+</vector>

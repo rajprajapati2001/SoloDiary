@@ -91,6 +91,10 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
   const nameSuggestionRef = useRef<HTMLDivElement>(null);
   const codeSuggestionRef = useRef<HTMLDivElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const lineCount = description.length === 0 ? 0 : description.split(/\r\n|\r|\n/).length;
+  const charCount = description.length;
 
   // --- Animation Logic ---
   useEffect(() => {
@@ -229,20 +233,65 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const ensureDescriptionCaretVisible = useCallback(() => {
+    const textarea = descriptionRef.current;
+    const form = formRef.current;
+    if (!textarea || !form) return;
+
+    const computed = window.getComputedStyle(textarea);
+    const lineHeight = parseFloat(computed.lineHeight) || 20;
+    const padTop = parseFloat(computed.paddingTop) || 12;
+    const selStart = textarea.selectionStart ?? description.length;
+    const linesBeforeCaret = description.slice(0, selStart).split(/\r\n|\r|\n/).length;
+    const caretOffsetInTextarea = padTop + linesBeforeCaret * lineHeight;
+
+    if (textarea.style.overflowY === 'auto') {
+      const visTop = textarea.scrollTop;
+      const visBottom = visTop + textarea.clientHeight;
+      if (caretOffsetInTextarea > visBottom - 8) {
+        textarea.scrollTop = caretOffsetInTextarea - textarea.clientHeight + lineHeight;
+      } else if (caretOffsetInTextarea - lineHeight < visTop) {
+        textarea.scrollTop = Math.max(0, caretOffsetInTextarea - lineHeight);
+      }
+    }
+
+    const textareaRect = textarea.getBoundingClientRect();
+    const formRect = form.getBoundingClientRect();
+    const caretViewportY = textareaRect.top + Math.min(caretOffsetInTextarea, textarea.clientHeight) - textarea.scrollTop;
+    const safeBottom = formRect.bottom - 28;
+    const safeTop = formRect.top + 28;
+    if (caretViewportY > safeBottom) {
+      form.scrollTop += (caretViewportY - safeBottom);
+    } else if (caretViewportY < safeTop) {
+      form.scrollTop -= (safeTop - caretViewportY);
+    }
+  }, [description]);
+
   useEffect(() => {
     if (!isDescriptionOpen || !descriptionRef.current || !isBodyReady) return;
 
     const adjustHeight = () => {
       const textarea = descriptionRef.current;
       if (!textarea) return;
+      const computed = window.getComputedStyle(textarea);
+      const lineHeight = parseFloat(computed.lineHeight) || 20;
+      const padTop = parseFloat(computed.paddingTop) || 12;
+      const padBottom = parseFloat(computed.paddingBottom) || 12;
+      const maxHeight = Math.round(lineHeight * 36 + padTop + padBottom);
+
       textarea.style.height = 'auto';
-      textarea.style.height = `${textarea.scrollHeight}px`;
+      const targetHeight = Math.min(textarea.scrollHeight, maxHeight);
+      textarea.style.height = `${targetHeight}px`;
+      textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
     };
 
     adjustHeight();
-    const frameId = window.requestAnimationFrame(adjustHeight);
+    const frameId = window.requestAnimationFrame(() => {
+      adjustHeight();
+      ensureDescriptionCaretVisible();
+    });
     return () => window.cancelAnimationFrame(frameId);
-  }, [description, isDescriptionOpen, isBodyReady, initialData]);
+  }, [description, isDescriptionOpen, isBodyReady, initialData, ensureDescriptionCaretVisible]);
 
   // --- Memoized Data ---
   const activeGoals = useMemo(() => (isHeavyUiReady ? goals.filter(g => !g.achievedAt) : []), [goals, isHeavyUiReady]);
@@ -458,7 +507,7 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
 
   {/* Body */}
   {isBodyReady ? (
-    <form onSubmit={handleSubmit} className="md:pl-6 md:pr-6 p-3 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] space-y-4">
+    <form ref={formRef} onSubmit={handleSubmit} className="md:pl-6 md:pr-6 p-3 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] space-y-4">
       {/* Top Toggles Row */}
       <div className="grid grid-cols-3 gap-2">
         <button
@@ -775,16 +824,23 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
 
       {/* Row 8 & 9: Description & Attachment (Conditional) */}
       {isDescriptionOpen && (
-        <div className="space-y-4 overflow-hidden">
+        <div className="space-y-4">
           <div className="space-y-1">
-            <label className="inline-flex gap-1 text-[10px] font-black uppercase opacity-70 text-black dark:text-white"><NotebookPen size={12} className="text-pink-500"/>Activity Notes...</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1 text-[10px] font-black uppercase opacity-70 text-black dark:text-white"><NotebookPen size={12} className="text-pink-500"/>Activity Notes...</label>
+              <span className="text-[10px] font-black tabular-nums opacity-60 text-black dark:text-white">
+                {lineCount} • {charCount}
+              </span>
+            </div>
             <textarea
               ref={descriptionRef}
               value={description}
               onChange={e => setDescription(e.target.value)}
+              onKeyUp={ensureDescriptionCaretVisible}
+              onClick={ensureDescriptionCaretVisible}
               placeholder="Tell your story..."
               rows={3}
-              className="w-full px-4 py-3 rounded-2xl border border-gray-200 dark:bg-black/20 dark:border-white/10 text-black dark:text-white text-sm resize-none overflow-hidden outline-none focus:border-pink-500 transition-all"
+              className="w-full px-4 py-3 rounded-2xl border border-gray-200 dark:bg-black/20 dark:border-white/10 text-black dark:text-white text-sm leading-5 resize-none overflow-hidden outline-none focus:border-pink-500 transition-colors"
             />
           </div>
 

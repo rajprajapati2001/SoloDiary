@@ -17,6 +17,23 @@ export interface AssistantRecordInput {
   toTime?: string;
 }
 
+export type WidgetTarget =
+  | 'today_points'
+  | 'monthly_progress'
+  | 'activity_architecture'
+  | 'daily_activities'
+  | 'daily_activity_item'
+  | 'heatmap_quickpop'
+  | 'calendar_view'
+  | 'calendar_date'
+  | 'line_graph';
+
+export interface WidgetNavEvent {
+  widgetTarget?: WidgetTarget;
+  entryId?: string;
+  date?: string;
+}
+
 export interface WidgetDataInput {
   todayPoints?: number;
   todayTarget?: number;
@@ -34,14 +51,25 @@ export interface WidgetDataInput {
   todayDateFull?: string;
   currencySymbol?: string;
   monthSpaceName?: string;
+  heatmapJson?: string;
+  calendarJson?: string;
+  lineGraphJson?: string;
+  isDarkMode?: boolean;
 }
 
 interface AssistantActionsPlugin {
-  checkLaunchIntent(): Promise<{ openForm?: boolean; openVoice?: boolean }>;
+  checkLaunchIntent(): Promise<{
+    openForm?: boolean;
+    openVoice?: boolean;
+    widgetTarget?: WidgetTarget;
+    entryId?: string;
+    date?: string;
+  }>;
   updateWidgetData(data: WidgetDataInput): Promise<void>;
   addListener(eventName: 'addRecord', listener: (record: AssistantRecordInput) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'openAddEntry', listener: (data: { openForm?: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'openVoiceFill', listener: (data: { openVoice?: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'widgetNavigate', listener: (data: WidgetNavEvent) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 export const AssistantActions = registerPlugin<AssistantActionsPlugin>('AssistantActions');

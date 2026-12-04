@@ -76,12 +76,28 @@ public class AssistantActionsPlugin extends Plugin {
                     editor.putString(DailyActivitiesWidgetProvider.KEY_CURRENCY_SYMBOL, call.getString("currencySymbol"));
                 }
 
+                if (call.hasOption("heatmapJson")) {
+                    editor.putString(HeatMapWidgetProvider.KEY_HEATMAP_DATA, call.getString("heatmapJson"));
+                }
+                if (call.hasOption("calendarJson")) {
+                    editor.putString(CalendarWidgetProvider.KEY_CALENDAR_DATA, call.getString("calendarJson"));
+                }
+                if (call.hasOption("lineGraphJson")) {
+                    editor.putString(LineGraphWidgetProvider.KEY_LINE_GRAPH_DATA, call.getString("lineGraphJson"));
+                }
+                if (call.hasOption("isDarkMode")) {
+                    editor.putBoolean(WidgetThemeHelper.KEY_IS_DARK_MODE, Boolean.TRUE.equals(call.getBoolean("isDarkMode", true)));
+                }
+
                 editor.apply();
 
                 TodayPointsWidgetProvider.updateAllWidgets(context);
                 MonthlyProgressWidgetProvider.updateAllWidgets(context);
-                ActivityArchitectureWidgetProvider.updateAllWidgets(context);
                 DailyActivitiesWidgetProvider.updateAllWidgets(context);
+                CalendarWidgetProvider.updateAllWidgets(context);
+                ActivityArchitectureWidgetProvider.updateAllWidgets(context);
+                HeatMapWidgetProvider.updateAllWidgets(context);
+                LineGraphWidgetProvider.updateAllWidgets(context);
             }
             call.resolve();
         } catch (Exception e) {
@@ -95,8 +111,22 @@ public class AssistantActionsPlugin extends Plugin {
         JSObject ret = new JSObject();
         boolean shouldOpenForm = isAddEntryIntent(intent);
         boolean shouldOpenVoice = isVoiceFillIntent(intent);
+        String widgetTarget = extractWidgetTarget(intent);
         ret.put("openForm", shouldOpenForm);
         ret.put("openVoice", shouldOpenVoice);
+
+        if (widgetTarget != null && !widgetTarget.isEmpty()) {
+            ret.put("widgetTarget", widgetTarget);
+            String entryId = intent.getStringExtra("entry_id");
+            String date = intent.getStringExtra("date");
+            if (entryId != null && !entryId.isEmpty()) {
+                ret.put("entryId", entryId);
+            }
+            if (date != null && !date.isEmpty()) {
+                ret.put("date", date);
+            }
+            clearWidgetNavExtras(intent);
+        }
 
         if (shouldOpenForm && intent != null) {
             intent.removeExtra("open_form");
@@ -131,10 +161,47 @@ public class AssistantActionsPlugin extends Plugin {
             return;
         }
 
+        String widgetTarget = extractWidgetTarget(intent);
+        if (widgetTarget != null && !widgetTarget.isEmpty()) {
+            JSObject data = new JSObject();
+            data.put("widgetTarget", widgetTarget);
+            String entryId = intent.getStringExtra("entry_id");
+            String date = intent.getStringExtra("date");
+            if (entryId != null && !entryId.isEmpty()) {
+                data.put("entryId", entryId);
+            }
+            if (date != null && !date.isEmpty()) {
+                data.put("date", date);
+            }
+            clearWidgetNavExtras(intent);
+            notifyListeners("widgetNavigate", data, true);
+            return;
+        }
+
         JSObject record = recordFromIntent(intent);
         if (record == null) return;
 
         notifyListeners("addRecord", record, true);
+    }
+
+    private String extractWidgetTarget(Intent intent) {
+        if (intent == null) return null;
+        String target = intent.getStringExtra("widget_target");
+        if (target != null && !target.trim().isEmpty()) {
+            return target.trim();
+        }
+        return null;
+    }
+
+    private void clearWidgetNavExtras(Intent intent) {
+        if (intent == null) return;
+        intent.removeExtra("widget_target");
+        intent.removeExtra("entry_id");
+        intent.removeExtra("date");
+        if ("raj.solodiary.action.WIDGET_NAV".equals(intent.getAction())) {
+            intent.setAction(null);
+        }
+        intent.setData(null);
     }
 
     private boolean isVoiceFillIntent(Intent intent) {

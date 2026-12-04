@@ -1531,6 +1531,10 @@ const handleWebReport = async () => {
           transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
           overflow: hidden;
         }
+        #printable-report,
+        #printable-report * {
+          content-visibility: visible !important;
+        }
         .today-progress-row.progress-hidden .today-progress-wrapper {
           max-height: 0 !important;
           opacity: 0 !important;
@@ -3182,9 +3186,9 @@ return (
                 </tr>
 {/* TodayProgressBar - Only for the selected date */}
 
-  <tr className={`today-progress-row transition-all duration-300 ${!showTodayProgressBar ? 'progress-hidden' : ''}`}>
-    <td colSpan={hasAttachmentsInReport && hasTransactionsInReport ? 6 : hasAttachmentsInReport || hasTransactionsInReport ? 5 : 4} className="px-4 py-2 transition-all duration-300">
-      <div className="today-progress-wrapper overflow-hidden transition-all duration-300 ease-in-out">
+  <tr className={`today-progress-row ${!showTodayProgressBar ? 'progress-hidden' : ''}`}>
+    <td colSpan={hasAttachmentsInReport && hasTransactionsInReport ? 6 : hasAttachmentsInReport || hasTransactionsInReport ? 5 : 4} className="px-4 py-2">
+      <div className="today-progress-wrapper overflow-hidden">
         <TodayProgressBar
           entries={entries}
           selectedDate={dateStr}
@@ -3225,7 +3229,7 @@ return (
                       data-code={e.code}
                       data-debit={e.debit || 0}
                       data-credit={e.credit || 0}
-                      className={`log-row align-top transition-all duration-300 ${
+                      className={`log-row align-top transition-colors duration-200 ${
                         isHighlighted
                           ? 'bg-amber-50 ring-1 ring-inset ring-amber-200'
                           : 'hover:bg-slate-50/50'

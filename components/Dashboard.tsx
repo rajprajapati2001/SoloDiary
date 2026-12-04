@@ -8,6 +8,7 @@ import { ActivityEntry, Goal } from '../types';
 import { TrendingUp, Award, Clock, Edit2, Trash2, Star, Banknote, Eye, EyeOff, Target, Calendar, Paperclip, Snowflake , ChartLine, ScrollText, Check, X as CloseIcon, ChevronLeft, ChevronRight, Sun, MoonStar, CloudSun, CloudMoon, Cloud, Wind, CloudDrizzle, CloudRain, CloudHail, CloudSnow, CloudLightning, Moon, type LucideIcon, ThermometerSun, Cloudy, Droplets, TimerReset } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { getCurrencySymbol, getAggregateCurrencyDisplay } from '../constants';
+import { WidgetTarget } from '../assistantActions';
 
 const LiveClock: React.FC = React.memo(() => {
   const [now, setNow] = useState(new Date());
@@ -90,6 +91,14 @@ interface DashboardProps {
   onUpdateUserName: (newName: string) => void;
   goals?: Goal[];
   currentTimeClass: string;
+  pendingWidgetNav?: {
+    id: number;
+    target: WidgetTarget;
+    entryId?: string;
+    date?: string;
+  } | null;
+  entriesLoaded?: boolean;
+  onWidgetNavHandled?: () => void;
 }
 
 const weatherIconFromCode = (code: number | null, isDay: boolean): LucideIcon => {
@@ -105,16 +114,47 @@ const weatherIconFromCode = (code: number | null, isDay: boolean): LucideIcon =>
   return Cloud;
 };
 
-const Dashboard: React.FC<DashboardProps> = ({ userName, entries, selectedDate, onSelectDate, onEdit, onDelete, onUpdateUserName, goals = [], currentTimeClass }) => {
+const Dashboard: React.FC<DashboardProps> = ({
+  userName,
+  entries,
+  selectedDate,
+  onSelectDate,
+  onEdit,
+  onDelete,
+  onUpdateUserName,
+  goals = [],
+  currentTimeClass,
+  pendingWidgetNav = null,
+  entriesLoaded = true,
+  onWidgetNavHandled
+}) => {
   const [isEditingName, setIsEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState(userName);
   const [weatherCode, setWeatherCode] = useState<number | null>(null);
   const [isDayWeather, setIsDayWeather] = useState(true);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const coordsRef = useRef<{ latitude: number; longitude: number } | null>(null);
-  const activitiesSectionRef = useRef<HTMLDivElement>(null);
+
+  // Accurate section refs for homepage widget deep-linking
+  const todayPointsRef = useRef<HTMLDivElement>(null);
+  const monthlyProgressRef = useRef<HTMLDivElement>(null);
+  const calendarSectionRef = useRef<HTMLDivElement>(null);
+  const lineGraphSectionRef = useRef<HTMLDivElement>(null);
+  const activityArchRef = useRef<HTMLDivElement>(null);
+  const activitiesListSectionRef = useRef<HTMLDivElement>(null);
   const activityRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
   const [showLabels, setShowLabels] = useState(true);
+  const [quickPopScrollTarget, setQuickPopScrollTarget] = useState<'heatmap' | null>(null);
+  const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
+  const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  const [activeNavCommand, setActiveNavCommand] = useState<{
+    id: number;
+    target: WidgetTarget;
+    entryId?: string;
+    date?: string;
+  } | null>(null);
+  const lastHandledNavIdRef = useRef<number | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
   const scrollToActivity = (entryId: string, date?: string) => {
@@ -122,7 +162,7 @@ const Dashboard: React.FC<DashboardProps> = ({ userName, entries, selectedDate, 
       onSelectDate(date);
 
       setTimeout(() => {
-        activitiesSectionRef.current?.scrollIntoView({
+        activitiesListSectionRef.current?.scrollIntoView({
           behavior: 'smooth',
           block: 'start'
         });
@@ -132,8 +172,10 @@ const Dashboard: React.FC<DashboardProps> = ({ userName, entries, selectedDate, 
             behavior: 'smooth',
             block: 'center'
           });
-        }, 400);
-      }, 300);
+          setHighlightedEntryId(entryId);
+          setTimeout(() => setHighlightedEntryId(null), 1800);
+        }, 350);
+      }, 250);
 
       return;
     }
@@ -142,6 +184,8 @@ const Dashboard: React.FC<DashboardProps> = ({ userName, entries, selectedDate, 
       behavior: 'smooth',
       block: 'center'
     });
+    setHighlightedEntryId(entryId);
+    setTimeout(() => setHighlightedEntryId(null), 1800);
   };
 
   const [popDataConfig, setPopDataConfig] = useState<{
@@ -153,8 +197,117 @@ const Dashboard: React.FC<DashboardProps> = ({ userName, entries, selectedDate, 
   });
 
   const openQuickPop = (type: 'daily' | 'monthly_pts' | 'yearly_pts' | 'yearly_goals' | 'financial' | 'profile') => {
+    setQuickPopScrollTarget(null);
     setPopDataConfig({ isOpen: true, type });
   };
+
+  // Latch incoming widget navigation command without risking cleanup cancellation
+  useEffect(() => {
+    if (!pendingWidgetNav) return;
+    if (lastHandledNavIdRef.current === pendingWidgetNav.id) return;
+    lastHandledNavIdRef.current = pendingWidgetNav.id;
+    setActiveNavCommand(pendingWidgetNav);
+    onWidgetNavHandled?.();
+  }, [pendingWidgetNav, onWidgetNavHandled]);
+
+  // Execute latched widget navigation once IndexedDB entries are loaded
+  useEffect(() => {
+    if (!activeNavCommand || !entriesLoaded) return;
+
+    const cmd = activeNavCommand;
+    setActiveNavCommand(null);
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const triggerSectionHighlight = (key: string) => {
+      setHighlightedSection(key);
+      window.setTimeout(() => {
+        setHighlightedSection(prev => (prev === key ? null : prev));
+      }, 1800);
+    };
+
+    if (cmd.target === 'heatmap_quickpop') {
+      setQuickPopScrollTarget('heatmap');
+      setPopDataConfig({ isOpen: true, type: 'profile' });
+      return;
+    }
+
+    // Close any open QuickPop before scrolling Homepage sections
+    setQuickPopScrollTarget(null);
+    setPopDataConfig(prev => (prev.isOpen ? { ...prev, isOpen: false } : prev));
+
+    if (cmd.target === 'daily_activity_item') {
+      const targetDate = cmd.date || todayStr;
+      if (selectedDate !== targetDate) {
+        onSelectDate(targetDate);
+      }
+      window.setTimeout(() => {
+        activitiesListSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.setTimeout(() => {
+          const itemEl = cmd.entryId ? activityRefs.current?.[cmd.entryId] : null;
+          if (itemEl) {
+            itemEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (cmd.entryId) {
+              setHighlightedEntryId(cmd.entryId);
+              window.setTimeout(() => {
+                setHighlightedEntryId(prev => (prev === cmd.entryId ? null : prev));
+              }, 2000);
+            }
+          } else {
+            triggerSectionHighlight('daily_activities');
+          }
+        }, 280);
+      }, 220);
+      return;
+    }
+
+    if (cmd.target === 'calendar_date') {
+      const targetDate = cmd.date || todayStr;
+      if (selectedDate !== targetDate) {
+        onSelectDate(targetDate);
+      }
+      window.setTimeout(() => {
+        activitiesListSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        triggerSectionHighlight('daily_activities');
+      }, 240);
+      return;
+    }
+
+    // Remaining homepage section widgets show current day/month metrics
+    if (selectedDate !== todayStr) {
+      onSelectDate(todayStr);
+    }
+
+    window.setTimeout(() => {
+      switch (cmd.target) {
+        case 'today_points':
+          todayPointsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          triggerSectionHighlight('today_points');
+          break;
+        case 'monthly_progress':
+          monthlyProgressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          triggerSectionHighlight('monthly_progress');
+          break;
+        case 'activity_architecture':
+          activityArchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          triggerSectionHighlight('activity_architecture');
+          break;
+        case 'daily_activities':
+          activitiesListSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          triggerSectionHighlight('daily_activities');
+          break;
+        case 'calendar_view':
+          calendarSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          triggerSectionHighlight('calendar_view');
+          break;
+        case 'line_graph':
+          lineGraphSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          triggerSectionHighlight('line_graph');
+          break;
+      }
+    }, 200);
+  }, [activeNavCommand, entriesLoaded, selectedDate, onSelectDate]);
 
   useEffect(() => {
     if (isEditingName && nameInputRef.current) {
@@ -469,8 +622,9 @@ const totalYearlyPoints = useMemo(
 <div className="grid grid-cols-1 lg:grid-cols-2 md:gap-6 gap-3">
   {/* Today's Points Card */}
   <div 
+    ref={todayPointsRef}
     onClick={() => openQuickPop('daily')} 
-    className="relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 cursor-pointer hover:border-emerald-500/40 transition-all group"
+    className={`scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border cursor-pointer hover:border-emerald-500/40 transition-all group ${highlightedSection === 'today_points' ? 'border-emerald-500 ring-2 ring-emerald-500/60 shadow-lg shadow-emerald-500/20' : 'border-gray-100 dark:border-slate-700'}`}
   >
     {/* Large Background Icon */}
     <Target className="absolute -left-4 -bottom-4 text-emerald-500 opacity-10 dark:opacity-10 pointer-events-none transform group-hover:scale-110 transition-transform duration-500" size={120} />
@@ -495,8 +649,9 @@ const totalYearlyPoints = useMemo(
 
   {/* Monthly Progress Card */}
   <div 
+    ref={monthlyProgressRef}
     onClick={() => openQuickPop('monthly_pts')} 
-    className="relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 cursor-pointer hover:border-blue-500/40 transition-all group"
+    className={`scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border cursor-pointer hover:border-blue-500/40 transition-all group ${highlightedSection === 'monthly_progress' ? 'border-blue-500 ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}
   >
     {/* Large Background Icon */}
     <Calendar className="absolute -left-4 -bottom-4 text-blue-500 opacity-10 dark:opacity-10 pointer-events-none transform group-hover:scale-110 transition-transform duration-500" size={120} />
@@ -586,12 +741,12 @@ const totalYearlyPoints = useMemo(
 </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 md:gap-6 gap-3">
-        <div className="lg:col-span-1">
+        <div ref={calendarSectionRef} className={`lg:col-span-1 scroll-mt-20 rounded-2xl transition-all ${highlightedSection === 'calendar_view' ? 'ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : ''}`}>
           <CalendarView entries={entries} goals={goals} selectedDate={selectedDate} onSelectDate={onSelectDate} onMonthChange={(m, y) => onSelectDate(`${y}-${m}-01`)} />
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div ref={activitiesSectionRef} className="bg-white dark:bg-slate-800 md:p-6 p-3 pl-2 pr-2 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 relative">
+          <div ref={lineGraphSectionRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-3 pl-2 pr-2 rounded-2xl shadow-sm border relative transition-all ${highlightedSection === 'line_graph' ? 'border-emerald-500 ring-2 ring-emerald-500/60 shadow-lg shadow-emerald-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
             <div className="flex justify-between items-start">
               <h3 className="inline-flex items-center gap-5 pl-4 pr-4 text-lg font-bold uppercase tracking-tighter mb-6 text-gray-800 dark:text-white">
                 <ChartLine className="text-green-500 shrink-0" size={30} />
@@ -611,7 +766,7 @@ const totalYearlyPoints = useMemo(
           </div>
 
       {/* Todays Progress Bar */}
-      <div className="bg-white dark:bg-slate-800 md:p-6 p-1 pt-3 pb-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 relative overflow-visible">
+      <div ref={activityArchRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-1 pt-3 pb-3 rounded-2xl shadow-sm border relative overflow-visible transition-all ${highlightedSection === 'activity_architecture' ? 'border-blue-500 ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
       <div className="flex items-center justify-between mb-2">
         <h3 className="inline-flex items-center pl-2 gap-3 text-lg font-bold uppercase tracking-tighter text-gray-800 dark:text-white">
           <Clock className="text-blue-500 shrink-0" size={24} />
@@ -626,7 +781,7 @@ const totalYearlyPoints = useMemo(
           />
       </div>    
 
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 md:p-6 p-0">
+          <div ref={activitiesListSectionRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border md:p-6 p-0 transition-all ${highlightedSection === 'daily_activities' ? 'border-pink-500 ring-2 ring-pink-500/60 shadow-lg shadow-pink-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
             <div className="flex items-center justify-between md:p-0 p-3 pb-0 mb-1">
               <h3 className="inline-flex items-center md:gap-5 gap-2 text-lg font-bold text-gray-800 dark:text-white uppercase tracking-tighter">
                 <ScrollText className="text-pink-500 shrink-0" size={30} />
@@ -663,7 +818,7 @@ const totalYearlyPoints = useMemo(
                         exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                         transition={shouldReduceMotion ? { duration: 0.15 } : { type: 'spring', stiffness: 320, damping: 30, mass: 0.7 }}
                         layout
-                        className="group md:p-4 p-3 rounded-2xl border border-gray-100 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-800 transition-colors shadow-sm"
+                        className={`scroll-mt-24 group md:p-4 p-3 rounded-2xl border bg-gray-50 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-800 transition-all shadow-sm ${highlightedEntryId === entry.id ? 'border-blue-500 ring-2 ring-blue-500/75 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}
                       >
                         <div className="flex items-start gap-3">
                           <div className={`md:w-12 md:h-12 w-10 h-10 rounded-xl flex items-center justify-center font-black md:text-xs text-[10px] shrink-0 ${isGoal ? 'bg-emerald-600' : 'bg-blue-600'} text-white shadow-lg`}>
@@ -751,19 +906,24 @@ const totalYearlyPoints = useMemo(
       </div>
       <QuickPopData
         isOpen={popDataConfig.isOpen}
-        onClose={() => setPopDataConfig(prev => ({ ...prev, isOpen: false }))}
+        onClose={() => {
+          setQuickPopScrollTarget(null);
+          setPopDataConfig(prev => ({ ...prev, isOpen: false }));
+        }}
         type={popDataConfig.type}
         entries={entries}
         goals={goals}
         selectedDate={selectedDate}
         onSelectDate={onSelectDate}
         scrollToActivities={() => {
-          activitiesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          activitiesListSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }}
         scrollToActivity={scrollToActivity}
         userName={userName}
         currentTimeClass={currentTimeClass}
         onUpdateUserName={onUpdateUserName}
+        scrollTarget={quickPopScrollTarget}
+        onScrollTargetHandled={() => setQuickPopScrollTarget(null)}
       />
     </div>
   );

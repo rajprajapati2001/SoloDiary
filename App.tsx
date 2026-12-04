@@ -15,7 +15,7 @@ const NoInternet = lazy(() => import('./components/NoInternet'));
 import { ActivityEntry, Goal, ActivityTemplate, Page } from './types';
 import { getDB } from './db';
 import { INITIAL_ACTIVITIES, getCurrencySymbol } from './constants';
-import { AssistantActions, AssistantRecordInput } from './assistantActions';
+import { AssistantActions, AssistantRecordInput, WidgetTarget } from './assistantActions';
 import UserIcon from './assets/icons/user.png';
 import MainLogo from "./assets/icons/solodiary_icon.ico";
 import { parseTimeToMinutes, getActivityColor } from './components/TodayProgressBar';
@@ -128,6 +128,13 @@ const App: React.FC = () => {
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [slideDir, setSlideDir] = useState<'left' | 'right' | 'initial'>('initial');
   const [isStatsFullscreen, setIsStatsFullscreen] = useState(false);
+  const [entriesLoaded, setEntriesLoaded] = useState(false);
+  const [pendingWidgetNav, setPendingWidgetNav] = useState<{
+    id: number;
+    target: WidgetTarget;
+    entryId?: string;
+    date?: string;
+  } | null>(null);
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
 
@@ -191,6 +198,8 @@ const App: React.FC = () => {
       }
     } catch (error) {
       console.error('Error fetching data from IDB:', error);
+    } finally {
+      setEntriesLoaded(true);
     }
   }, []);
 
@@ -268,7 +277,18 @@ const App: React.FC = () => {
       const monthName = `${monthLong} ${yyyy}`;
       const formattedTodayShort = `${day} ${monthShort} ${yearShort}`; // "07 Nov 26"
 
-      // Space rank based on monthly goal progress
+      // Space rank based on YEAR-wise points (matching Profile / QuickPopData calculation)
+      const yearPrefix = `${yyyy}-`;
+      const yearEntries = entries.filter(e => {
+        const d = String(e.fromDate || e.toDate || '');
+        return d.startsWith(yearPrefix);
+      });
+      const totalPointsYear = yearEntries.reduce((sum, e) => sum + (e.points || 0), 0);
+      const isLeapYear = new Date(yyyy, 1, 29).getMonth() === 1;
+      const daysInYear = isLeapYear ? 366 : 365;
+      const perfectYearPoints = daysInYear * 100; // 36,500 or 36,600
+      const yearCompletionPercentage = (totalPointsYear / perfectYearPoints) * 100;
+
       const spaceRanks = [
         'Zero-G Cadence', 'Terrestrial Tether', 'Grounded Observer', 'Gravity Bound', 'Atmos Apprentice',
         'Launchpad Larva', 'Stratosphere Scanner', 'Sub-Orbital Spotter', 'Orbit Initiate', 'Perigee Plebeian',
@@ -293,9 +313,12 @@ const App: React.FC = () => {
         'Galaxy Guardian'
       ];
       let monthSpaceName = 'Zero-G Cadence';
-      if (monthProgress > 100) monthSpaceName = 'Sovereign of Space-Time';
-      else if (monthProgress === 100) monthSpaceName = 'Astral Vanguard';
-      else monthSpaceName = spaceRanks[Math.floor(Math.max(0, monthProgress))] || 'Zero-G Cadence';
+      if (yearCompletionPercentage > 100.0) monthSpaceName = 'Sovereign of Space-Time';
+      else if (yearCompletionPercentage === 100.0) monthSpaceName = 'Astral Vanguard';
+      else if (yearCompletionPercentage >= 0) {
+        const rankIndex = Math.floor(yearCompletionPercentage);
+        monthSpaceName = spaceRanks[rankIndex] || 'Zero-G Cadence';
+      }
 
       // 24-hour timeline blocks for Activity Architecture widget
       const todayTimeline = todayEntries.map(entry => {
@@ -363,6 +386,7 @@ const App: React.FC = () => {
 
         return {
           id: entry.id,
+          date: entryDate,
           timeText,
           name: activityName,
           debit,
@@ -374,6 +398,69 @@ const App: React.FC = () => {
           isGoal: Boolean(isGoal),
         };
       });
+
+      // Build compact HeatMap payload for current year
+      const heatmapCells: Record<string, { p: number; g: number }> = {};
+      const activeDaySet = new Set<string>();
+      yearEntries.forEach(entry => {
+        const d = String(entry.fromDate || entry.toDate || '');
+        if (!d.startsWith(yearPrefix)) return;
+        if (!heatmapCells[d]) heatmapCells[d] = { p: 0, g: 0 };
+        heatmapCells[d].p += entry.points || 0;
+        activeDaySet.add(d);
+      });
+      goals.forEach(g => {
+        if (g.achievedAt && g.achievedAt.startsWith(yearPrefix)) {
+          if (!heatmapCells[g.achievedAt]) heatmapCells[g.achievedAt] = { p: 0, g: 1 };
+          else heatmapCells[g.achievedAt].g += 1;
+          activeDaySet.add(g.achievedAt);
+        }
+      });
+      const heatmapPayload = {
+        year: yyyy,
+        daysInYear,
+        totalPoints: totalPointsYear,
+        activeDays: activeDaySet.size,
+        todayStr,
+        cells: heatmapCells,
+      };
+
+      // Build compact CalendarView & LineGraph payloads for current month
+      const monthIndex = now.getMonth();
+      const firstDayOfWeek = new Date(yyyy, monthIndex, 1).getDay();
+      const todayDay = now.getDate();
+      const calendarDays: Record<string, { p: number; g: number }> = {};
+      const lineGraphPoints: { d: number; p: number; g: number }[] = [];
+
+      for (let dNum = 1; dNum <= daysInMonth; dNum++) {
+        const dStr = `${currentMonthStr}-${String(dNum).padStart(2, '0')}`;
+        const cell = heatmapCells[dStr];
+        const pts = cell ? cell.p : 0;
+        const goalCount = cell ? cell.g : 0;
+        if (pts !== 0 || goalCount > 0) {
+          calendarDays[String(dNum)] = { p: pts, g: goalCount };
+        }
+        lineGraphPoints.push({ d: dNum, p: pts, g: goalCount });
+      }
+
+      const calendarPayload = {
+        year: yyyy,
+        month: monthIndex + 1,
+        monthName,
+        daysInMonth,
+        firstDayOfWeek,
+        todayDay,
+        monthPoints,
+        days: calendarDays,
+      };
+
+      const lineGraphPayload = {
+        monthName,
+        daysInMonth,
+        todayDay,
+        monthPoints,
+        points: lineGraphPoints,
+      };
 
       AssistantActions.updateWidgetData({
         todayPoints,
@@ -392,13 +479,17 @@ const App: React.FC = () => {
         todayTotalCredit,
         todayDateFull: formattedTodayShort,
         currencySymbol,
+        heatmapJson: JSON.stringify(heatmapPayload),
+        calendarJson: JSON.stringify(calendarPayload),
+        lineGraphJson: JSON.stringify(lineGraphPayload),
+        isDarkMode,
       }).catch(() => {
         // Safe fallback on web browser
       });
     } catch {
       // ignore
     }
-  }, [entries, goals]);
+  }, [entries, goals, isDarkMode]);
 
   useEffect(() => {
     localStorage.setItem('solo_diary_theme', isDarkMode ? 'dark' : 'light');
@@ -617,6 +708,21 @@ const App: React.FC = () => {
     let recordListener: { remove: () => Promise<void> } | undefined;
     let addEntryListener: { remove: () => Promise<void> } | undefined;
     let voiceFillListener: { remove: () => Promise<void> } | undefined;
+    let widgetNavListener: { remove: () => Promise<void> } | undefined;
+
+    const triggerWidgetNav = (target: WidgetTarget, entryId?: string, date?: string) => {
+      setIsFormOpen(false);
+      setEditingEntry(null);
+      setIsVoiceModalOpen(false);
+      setIsStatsFullscreen(false);
+      setCurrentPage('home');
+      setPendingWidgetNav({
+        id: Date.now() + Math.random(),
+        target,
+        entryId,
+        date,
+      });
+    };
 
     const setupAssistantAndWidgetListeners = async () => {
       // Also check URL parameter for browser / PWA fallback
@@ -636,7 +742,7 @@ const App: React.FC = () => {
       }
 
       try {
-        // 1. Check if launched cold from Android 1x1 Widget
+        // 1. Check if launched cold from Android Widget
         const launch = await AssistantActions.checkLaunchIntent();
         if (!disposed && launch?.openVoice) {
           setIsVoiceModalOpen(true);
@@ -644,6 +750,8 @@ const App: React.FC = () => {
         } else if (!disposed && launch?.openForm) {
           openEntryForm(null);
           setCurrentPage('home');
+        } else if (!disposed && launch?.widgetTarget) {
+          triggerWidgetNav(launch.widgetTarget, launch.entryId, launch.date);
         }
 
         // 2. Listen if app is already running and brought to front from Android Widget
@@ -661,6 +769,12 @@ const App: React.FC = () => {
           }
         });
 
+        widgetNavListener = await AssistantActions.addListener('widgetNavigate', (data) => {
+          if (!disposed && data?.widgetTarget) {
+            triggerWidgetNav(data.widgetTarget, data.entryId, data.date);
+          }
+        });
+
         // 3. Listen for Assistant addRecord
         recordListener = await AssistantActions.addListener('addRecord', handleAssistantRecord);
       } catch (err) {
@@ -675,6 +789,7 @@ const App: React.FC = () => {
       recordListener?.remove();
       addEntryListener?.remove();
       voiceFillListener?.remove();
+      widgetNavListener?.remove();
     };
   }, [handleAssistantRecord, openEntryForm]);
 
@@ -924,6 +1039,9 @@ const App: React.FC = () => {
             onUpdateUserName={handleUpdateUserName}
             goals={goals}
             currentTimeClass={currentTimeClass}
+            pendingWidgetNav={pendingWidgetNav}
+            entriesLoaded={entriesLoaded}
+            onWidgetNavHandled={() => setPendingWidgetNav(null)}
           />
         )}
         {currentPage === 'activities' && (

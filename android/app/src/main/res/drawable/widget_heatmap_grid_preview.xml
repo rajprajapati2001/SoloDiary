@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="72dp"
+    android:viewportWidth="220"
+    android:viewportHeight="72">
+
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.2"
+        android:pathData="M8,1 L212,1 A7,7 0 0,1 219,8 L219,64 A7,7 0 0,1 212,71 L8,71 A7,7 0 0,1 1,64 L1,8 A7,7 0 0,1 8,1 Z" />
+
+    <!-- Month labels Oct, Nov, Dec -->
+    <path android:fillColor="#818CF8" android:pathData="M24,7 L42,7 L42,10 L24,10 Z M86,7 L104,7 L104,10 L86,10 Z M152,7 L170,7 L170,10 L152,10 Z" />
+
+    <!-- Grid Squares -->
+    <path android:fillColor="#4F46E5" android:pathData="M24,15 L32,15 L32,21 L24,21 Z M36,15 L44,15 L44,21 L36,21 Z M60,15 L68,15 L68,21 L60,21 Z M96,15 L104,15 L104,21 L96,21 Z M132,15 L140,15 L140,21 L132,21 Z M168,15 L176,15 L176,21 L168,21 Z" />
+    <path android:fillColor="#6366F1" android:pathData="M48,15 L56,15 L56,21 L48,21 Z M72,23 L80,23 L80,29 L72,29 Z M108,23 L116,23 L116,29 L108,29 Z M144,31 L152,31 L152,37 L144,37 Z M180,23 L188,23 L188,29 L180,29 Z M192,31 L200,31 L200,37 L192,37 Z" />
+    <path android:fillColor="#818CF8" android:pathData="M24,31 L32,31 L32,37 L24,37 Z M84,31 L92,31 L92,37 L84,37 Z M120,39 L128,39 L128,45 L120,45 Z M156,47 L164,47 L164,53 L156,53 Z M192,39 L200,39 L200,45 L192,45 Z" />
+    <path android:fillColor="#10B981" android:pathData="M48,39 L56,39 L56,45 L48,45 Z M108,47 L116,47 L116,53 L108,53 Z M168,55 L176,55 L176,61 L168,61 Z" />
+    <path android:fillColor="#1E293B" android:pathData="M24,23 L32,23 L32,29 L24,29 Z M36,31 L44,31 L44,37 L36,37 Z M60,31 L68,31 L68,37 L60,37 Z M96,31 L104,31 L104,37 L96,37 Z M132,31 L140,31 L140,37 L132,37 Z M168,31 L176,31 L176,37 L168,37 Z M24,47 L32,47 L32,53 L24,53 Z M60,55 L68,55 L68,61 L60,61 Z M96,55 L104,55 L104,61 L96,61 Z M132,55 L140,55 L140,61 L132,61 Z M180,55 L188,55 L188,61 L180,61 Z" />
+    <!-- Today Cell Highlight -->
+    <path android:fillColor="#6366F1" android:strokeColor="#38BDF8" android:strokeWidth="1.5" android:pathData="M192,55 L200,55 L200,61 L192,61 Z" />
+
+</vector>

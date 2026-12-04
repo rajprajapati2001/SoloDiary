@@ -22,4 +22,13 @@
     <string name="widget_daily_activities_name">Daily Activities</string>
     <string name="widget_daily_activities_label">Daily Activities</string>
     <string name="widget_daily_activities_description">Resizable widget displaying today\'s activity list with debit, credit, and points</string>
+    <string name="widget_heatmap_name">HeatMap</string>
+    <string name="widget_heatmap_label">HeatMap</string>
+    <string name="widget_heatmap_description">Resizable widget displaying your yearly activity consistency heatmap</string>
+    <string name="widget_calendar_name">Calendar View</string>
+    <string name="widget_calendar_label">Calendar View</string>
+    <string name="widget_calendar_description">Resizable widget displaying the monthly calendar with daily points and goals</string>
+    <string name="widget_line_graph_name">Line Graph</string>
+    <string name="widget_line_graph_label">Line Graph</string>
+    <string name="widget_line_graph_description">Resizable widget displaying monthly point trends as a line graph</string>
 </resources>

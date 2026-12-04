@@ -150,19 +150,13 @@ export const TodayProgressBar: React.FC<TodayProgressBarProps> = ({
     }).sort((a, b) => a.startMin - b.startMin);
   }, [entries, selectedDate]);
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
+  const timelineContent = (
+    <div className="relative">
       {/* 24-Hour Timeline Bar */}
-      <div className="relative">
-        <div 
+      <div 
           className={`relative w-full h-16 bg-slate-100 rounded-xl overflow-visible border border-gray-200/50 shadow-inner flex items-center ${
             variant !== 'stats' ? 'dark:bg-slate-900 dark:border-slate-700/60' : ''
           }`}
-          style={{ contentVisibility: 'auto' }}
         >
           {timelineBlocks.length === 0 ? (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-gray-400 dark:text-slate-500 font-medium italic">
@@ -178,20 +172,20 @@ export const TodayProgressBar: React.FC<TodayProgressBarProps> = ({
               const isAtRightEdge = (leftPercent + widthPercent) > 98.5;
               const roundedClass = `${isAtLeftEdge ? 'rounded-l-xl' : ''} ${isAtRightEdge ? 'rounded-r-xl' : ''}`;
 
-              return (
-                <motion.button
-                  key={entry.id || idx}
-                  whileHover={{ scaleY: 1.05, brightness: 1.15 }}
-                  onClick={() => onActivityClick?.(entry.id)}
-                  data-activity-id={entry.id}
-                  className={`absolute top-0 bottom-0 flex flex-col items-center justify-center text-white cursor-pointer select-none transition-all duration-200 border-r border-black/10 break-all leading-none overflow-visible group focus:outline-none ${roundedClass}`}
-                  style={{
-                    left: `${leftPercent}%`,
-                    width: `${widthPercent}%`,
-                    backgroundColor: color,
-                    zIndex: entry.isLongEvent ? 10 : 20,
-                  }}
-                >
+              const sharedProps = {
+                onClick: () => onActivityClick?.(entry.id),
+                'data-activity-id': entry.id,
+                className: `absolute top-0 bottom-0 flex flex-col items-center justify-center text-white cursor-pointer select-none transition-colors duration-200 border-r border-black/10 break-all leading-none overflow-visible group focus:outline-none ${roundedClass}`,
+                style: {
+                  left: `${leftPercent}%`,
+                  width: `${widthPercent}%`,
+                  backgroundColor: color,
+                  zIndex: entry.isLongEvent ? 10 : 20,
+                },
+              };
+
+              const innerContent = (
+                <>
                   {/* Vertical Code Stacking */}
                   {showText && (
                     <div className="flex flex-col items-center justify-center leading-[1.1] text-[7px] uppercase text-white h-full pointer-events-none select-none filter drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">
@@ -223,6 +217,25 @@ export const TodayProgressBar: React.FC<TodayProgressBarProps> = ({
                       {formatMinutesToTime(startMin)} - {entry.isLongEvent && entry.toTime ? formatMinutesToTime(endMin) : formatMinutesToTime(startMin)} ({formatDuration(duration, entry.isLongEvent)})
                     </div>
                   </div>
+                </>
+              );
+
+              if (variant === 'stats') {
+                return (
+                  <button key={entry.id || idx} type="button" {...sharedProps}>
+                    {innerContent}
+                  </button>
+                );
+              }
+
+              return (
+                <motion.button
+                  key={entry.id || idx}
+                  type="button"
+                  whileHover={{ scaleY: 1.05, brightness: 1.15 }}
+                  {...sharedProps}
+                >
+                  {innerContent}
                 </motion.button>
               );
             })
@@ -242,6 +255,19 @@ export const TodayProgressBar: React.FC<TodayProgressBarProps> = ({
           <span>12 AM</span>
         </div>
       </div>
+  );
+
+  if (variant === 'stats') {
+    return <div>{timelineContent}</div>;
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4 }}
+    >
+      {timelineContent}
     </motion.div>
   );
 };

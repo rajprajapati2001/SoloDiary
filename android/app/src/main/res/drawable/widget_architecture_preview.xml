@@ -1,91 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    
-    <!-- 1. Base 1x4 Timeline Bar Track -->
-    <item
-        android:width="220dp"
-        android:height="40dp"
-        android:gravity="center">
-        <shape android:shape="rectangle">
-            <corners android:radius="12dp" />
-            <solid android:color="#0F172A" />
-            <stroke android:width="1.5dp" android:color="#334155" />
-        </shape>
-    </item>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="90dp"
+    android:viewportWidth="300"
+    android:viewportHeight="90">
 
-    <!-- 2. Sleep Block (Blue) -->
-    <item
-        android:width="60dp"
-        android:height="36dp"
-        android:left="2dp"
-        android:top="2dp"
-        android:bottom="2dp"
-        android:gravity="start|center_vertical">
-        <shape android:shape="rectangle">
-            <corners
-                android:topLeftRadius="10dp"
-                android:bottomLeftRadius="10dp"
-                android:topRightRadius="0dp"
-                android:bottomRightRadius="0dp" />
-            <solid android:color="#1E40AF" />
-        </shape>
-    </item>
+    <!-- Dark Slate 4x1 Card -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.5"
+        android:pathData="M16,1 L284,1 A15,15 0 0,1 299,16 L299,74 A15,15 0 0,1 284,89 L16,89 A15,15 0 0,1 1,74 L1,16 A15,15 0 0,1 16,1 Z" />
 
-    <!-- 3. Breakfast Block (Pink) -->
-    <item
-        android:width="26dp"
-        android:height="36dp"
-        android:left="62dp"
-        android:top="2dp"
-        android:bottom="2dp"
-        android:gravity="start|center_vertical">
-        <shape android:shape="rectangle">
-            <solid android:color="#F472B6" />
-        </shape>
-    </item>
+    <!-- Big Faded Top-Left Clock Watermark -->
+    <group>
+        <clip-path android:pathData="M16,1.5 L284,1.5 L284,88.5 L1.5,88.5 L1.5,16 A14.5,14.5 0 0,1 16,1.5 Z" />
+        <group
+            android:translateX="-8"
+            android:translateY="-8"
+            android:scaleX="2.5"
+            android:scaleY="2.5">
+            <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeAlpha="0.11" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z" />
+            <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeAlpha="0.11" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,6 L12,12 L16,14" />
+        </group>
+    </group>
 
-    <!-- 4. Work Block (Amber/Yellow) -->
-    <item
-        android:width="55dp"
-        android:height="36dp"
-        android:left="88dp"
-        android:top="2dp"
-        android:bottom="2dp"
-        android:gravity="start|center_vertical">
-        <shape android:shape="rectangle">
-            <solid android:color="#CB9801" />
-        </shape>
-    </item>
+    <!-- Compact Header: Clock Badge + Title + Summary -->
+    <path android:fillColor="#263B82F6" android:pathData="M16,10 L32,10 A5,5 0 0,1 37,15 L37,31 A5,5 0 0,1 32,36 L16,36 A5,5 0 0,1 11,31 L11,15 A5,5 0 0,1 16,10 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeWidth="1.6" android:pathData="M24,16 A7,7 0 1,0 24.01,16 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#3B82F6" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M24,19 L24,23 L27,24.8" />
 
-    <!-- 5. Reading Block (Emerald) -->
-    <item
-        android:width="35dp"
-        android:height="36dp"
-        android:left="143dp"
-        android:top="2dp"
-        android:bottom="2dp"
-        android:gravity="start|center_vertical">
-        <shape android:shape="rectangle">
-            <solid android:color="#10B981" />
-        </shape>
-    </item>
+    <path android:fillColor="#FFFFFF" android:pathData="M48,19 L174,19 A3,3 0 0,1 177,22 L177,24 A3,3 0 0,1 174,27 L48,27 A3,3 0 0,1 45,24 L45,22 A3,3 0 0,1 48,19 Z" />
+    <path android:fillColor="#60A5FA" android:pathData="M226,19 L284,19 A2.5,2.5 0 0,1 286.5,21.5 L286.5,24.5 A2.5,2.5 0 0,1 284,27 L226,27 A2.5,2.5 0 0,1 223.5,24.5 L223.5,21.5 A2.5,2.5 0 0,1 226,19 Z" />
 
-    <!-- 6. Exercise Block (Purple) -->
-    <item
-        android:width="40dp"
-        android:height="36dp"
-        android:left="178dp"
-        android:top="2dp"
-        android:bottom="2dp"
-        android:gravity="start|center_vertical">
-        <shape android:shape="rectangle">
-            <corners
-                android:topLeftRadius="0dp"
-                android:bottomLeftRadius="0dp"
-                android:topRightRadius="10dp"
-                android:bottomRightRadius="10dp" />
-            <solid android:color="#8B5CF6" />
-        </shape>
-    </item>
+    <!-- 24-Hour Timeline Track + Activity Blocks -->
+    <path android:fillColor="#0F172A" android:strokeColor="#334155" android:strokeWidth="1" android:pathData="M16,46 L284,46 A6,6 0 0,1 290,52 L290,74 A6,6 0 0,1 284,80 L16,80 A6,6 0 0,1 10,74 L10,52 A6,6 0 0,1 16,46 Z" />
+    <path android:fillColor="#1E40AF" android:pathData="M16,47.5 L80,47.5 L80,78.5 L16,78.5 A4.5,4.5 0 0,1 11.5,74 L11.5,52 A4.5,4.5 0 0,1 16,47.5 Z" />
+    <path android:fillColor="#F472B6" android:pathData="M80,47.5 L112,47.5 L112,78.5 L80,78.5 Z" />
+    <path android:fillColor="#CB9801" android:pathData="M112,47.5 L192,47.5 L192,78.5 L112,78.5 Z" />
+    <path android:fillColor="#10B981" android:pathData="M192,47.5 L242,47.5 L242,78.5 L192,78.5 Z" />
+    <path android:fillColor="#8B5CF6" android:pathData="M242,47.5 L284,47.5 A4.5,4.5 0 0,1 288.5,52 L288.5,74 A4.5,4.5 0 0,1 284,78.5 L242,78.5 Z" />
 
-</layer-list>
+</vector>

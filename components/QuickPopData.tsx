@@ -39,6 +39,8 @@ interface QuickPopDataProps {
   userName?: string;
   currentTimeClass?: string;
   onUpdateUserName?: (newName: string) => void;
+  scrollTarget?: 'heatmap' | null;
+  onScrollTargetHandled?: () => void;
 }
 
 const formatGoalDate = (dateStr?: string) => {
@@ -64,7 +66,9 @@ const QuickPopData: React.FC<QuickPopDataProps> = ({
   scrollToActivity,
   userName = 'User',
   currentTimeClass = '',
-  onUpdateUserName
+  onUpdateUserName,
+  scrollTarget = null,
+  onScrollTargetHandled
 }) => {
   // Animation states
   const shouldReduceMotion = useReducedMotion();
@@ -77,6 +81,7 @@ const QuickPopData: React.FC<QuickPopDataProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState(userName || "");
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const heatmapCardRef = useRef<HTMLDivElement>(null);
 
   // Sync with external userName updates
   useEffect(() => {
@@ -148,6 +153,16 @@ const QuickPopData: React.FC<QuickPopDataProps> = ({
       setProfileYear(currentYear);
     }
   }, [selectedDate, currentYear, shouldRender]);
+
+  // Smoothly scroll directly to Annual Journey Heatmap when opened from HeatMap widget
+  useEffect(() => {
+    if (!isOpen || type !== 'profile' || !isHeavyUiReady || scrollTarget !== 'heatmap') return;
+    const timer = window.setTimeout(() => {
+      heatmapCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      onScrollTargetHandled?.();
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, type, isHeavyUiReady, scrollTarget, onScrollTargetHandled]);
 
   const activeMonth = activeDate.substring(0, 7);
 
@@ -1393,7 +1408,7 @@ if (completionPercentage >= 85) {
                 })()}
 
 {/* Annual Calendar Heatmap Card */}
-<div className="bg-slate-50 dark:bg-slate-900 border border-gray-100 dark:border-slate-800 p-5 rounded-3xl shadow-sm space-y-3">
+<div ref={heatmapCardRef} className="bg-slate-50 dark:bg-slate-900 border border-gray-100 dark:border-slate-800 p-5 rounded-3xl shadow-sm space-y-3">
   <div className="flex items-center justify-between">
     <div className="flex items-center gap-2">
       <Calendar className="text-indigo-500" size={18} />

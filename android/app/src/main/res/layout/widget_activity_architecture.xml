@@ -3,15 +3,86 @@
     android:id="@+id/widget_arch_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/widget_card_background"
     android:clickable="true"
     android:focusable="true">
 
-    <!-- Pure 24-Hour Timeline Bar with Code Labels -->
+    <!-- Large Faded Top-Left Watermark Icon -->
     <ImageView
-        android:id="@+id/widget_arch_timeline_img"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="top|start"
+        android:src="@drawable/widget_bg_icon_clock"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:id="@+id/widget_arch_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY"
-        android:contentDescription="Activity Architecture 24-Hour Timeline" />
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
+
+        <!-- Header: Clock Icon, Activity Architecture Title, and Today Summary -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:layout_marginBottom="4dp">
+
+            <FrameLayout
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:background="@drawable/widget_icon_clock_bg">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_widget_clock"
+                    android:contentDescription="@null" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/widget_arch_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp"
+                android:layout_marginLeft="7dp"
+                android:text="Activity Architecture"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:ellipsize="end"
+                android:maxLines="1" />
+
+            <TextView
+                android:id="@+id/widget_arch_summary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginLeft="6dp"
+                android:text="0 Acts • 0 pts"
+                android:textColor="#60A5FA"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:maxLines="1" />
+        </LinearLayout>
+
+        <!-- 24-Hour Timeline Bar with Code Labels -->
+        <ImageView
+            android:id="@+id/widget_arch_timeline_img"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scaleType="fitXY"
+            android:contentDescription="Activity Architecture 24-Hour Timeline" />
+    </LinearLayout>
 
 </FrameLayout>

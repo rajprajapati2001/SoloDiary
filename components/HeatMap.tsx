@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useLayoutEffect } from 'react';
 import { ActivityEntry, Goal } from '../types';
 
 export interface HeatMapDay {
@@ -88,6 +88,18 @@ const HeatMap: React.FC<HeatMapProps> = ({
 }) => {
   const selectedYear = year || new Date().getFullYear();
   const colors = themeColors[themeColor] || themeColors.indigo;
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const todayCellRef = useRef<HTMLDivElement>(null);
+  const hasScrolledYearRef = useRef<number | null>(null);
+
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }, []);
 
   // Compile yearGrid dynamically (always returns full 53 weeks)
   const yearGrid = useMemo(() => {
@@ -187,6 +199,38 @@ const HeatMap: React.FC<HeatMapProps> = ({
     return grid;
   }, [entries, customData, goals, selectedYear]);
 
+  // Immediately bring current date cell into view (no animation) when scrollable
+  useLayoutEffect(() => {
+    if (!isScrollable) return;
+    if (selectedYear !== new Date().getFullYear()) {
+      hasScrolledYearRef.current = null;
+      return;
+    }
+    if (hasScrolledYearRef.current === selectedYear) return;
+
+    const scrollToTodayInstant = () => {
+      const container = scrollContainerRef.current;
+      const cell = todayCellRef.current;
+      if (!container || !cell || container.clientWidth === 0) return false;
+
+      const containerRect = container.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+      const cellOffsetLeft = cellRect.left - containerRect.left + container.scrollLeft;
+      const targetScrollLeft = cellOffsetLeft - (container.clientWidth / 2) + (cellRect.width / 2);
+
+      container.scrollLeft = Math.max(0, targetScrollLeft);
+      hasScrolledYearRef.current = selectedYear;
+      return true;
+    };
+
+    if (!scrollToTodayInstant()) {
+      const rafId = window.requestAnimationFrame(() => {
+        scrollToTodayInstant();
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [isScrollable, selectedYear, yearGrid]);
+
   if (!isScrollable) {
     return (
       <div
@@ -267,6 +311,8 @@ const HeatMap: React.FC<HeatMapProps> = ({
                       }
                     }
 
+                    const isTodayCell = day.dateStr === todayStr && day.isCurrentYear;
+
                     return (
                       <div
                         key={dIdx}
@@ -276,6 +322,8 @@ const HeatMap: React.FC<HeatMapProps> = ({
                           }
                         }}
                         className={`w-full aspect-square shrink-0 rounded-[2px] transition-all duration-200 relative ${shadeClass} ${activeBorder} group/day ${
+                          isTodayCell ? '' : ''
+                        } ${
                           isClickable ? 'cursor-pointer hover:scale-110 shadow-sm' : ''
                         }`}
                         title={formattedTip}
@@ -316,7 +364,10 @@ const HeatMap: React.FC<HeatMapProps> = ({
         </div>
 
         {/* Outer scrolling container for horizontal scroll support */}
-        <div className="flex-1 overflow-x-auto pb-1.5 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-track]:bg-transparent no-scrollbar">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-x-auto pb-1.5 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-track]:bg-transparent no-scrollbar"
+        >
           <div className="w-max min-w-max space-y-1 select-none">
            
             {/* Month Labels row */}
@@ -378,15 +429,20 @@ const HeatMap: React.FC<HeatMapProps> = ({
                       }
                     }
 
+                    const isTodayCell = day.dateStr === todayStr && day.isCurrentYear;
+
                     return (
                       <div
                         key={dIdx}
+                        ref={isTodayCell ? todayCellRef : undefined}
                         onClick={() => {
                           if (isClickable && onDayClick) {
                             onDayClick(day.dateStr, day.points, day.count);
                           }
                         }}
                         className={`w-[12px] h-[12px] shrink-0 rounded-[2px] transition-all duration-200 relative ${shadeClass} ${activeBorder} group/day ${
+                          isTodayCell ? '' : ''
+                        } ${
                           isClickable ? 'cursor-pointer hover:scale-110 shadow-sm' : ''
                         }`}
                         title={formattedTip}
