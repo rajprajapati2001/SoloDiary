@@ -14,11 +14,13 @@ const Footer = lazy(() => import('./components/Footer'));
 const NoInternet = lazy(() => import('./components/NoInternet'));
 import { ActivityEntry, Goal, ActivityTemplate, Page } from './types';
 import { getDB } from './db';
-import { INITIAL_ACTIVITIES, getCurrencySymbol } from './constants';
+import { INITIAL_ACTIVITIES, getCurrencySymbol, getAggregateCurrencyDisplay } from './constants';
 import { AssistantActions, AssistantRecordInput, WidgetTarget } from './assistantActions';
 import UserIcon from './assets/icons/user.png';
 import MainLogo from "./assets/icons/solodiary_icon.ico";
 import { parseTimeToMinutes, getActivityColor } from './components/TodayProgressBar';
+import { getSkyColorsForClass } from './utils/skyTheme';
+import { ImageCropModal, WidgetThemeMode } from './components/ImageCropModal';
 
 const PageLoader = () => (
   <div className="flex items-center justify-center py-20">
@@ -129,6 +131,54 @@ const App: React.FC = () => {
   const [slideDir, setSlideDir] = useState<'left' | 'right' | 'initial'>('initial');
   const [isStatsFullscreen, setIsStatsFullscreen] = useState(false);
   const [entriesLoaded, setEntriesLoaded] = useState(false);
+  const [profileBgImage, setProfileBgImage] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('solo_diary_profile_bg_image') || null;
+    } catch {
+      return null;
+    }
+  });
+  const [widgetCustomBgEnabled, setWidgetCustomBgEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('solo_diary_widget_custom_bg_enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [widgetThemeMode, setWidgetThemeMode] = useState<WidgetThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('solo_diary_widget_theme_mode');
+      return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [widgetBgTransparency, setWidgetBgTransparency] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('solo_diary_widget_bg_transparency');
+      const parsed = raw !== null ? Number(raw) : 35;
+      return Number.isFinite(parsed) ? Math.max(0, Math.min(90, Math.round(parsed))) : 35;
+    } catch {
+      return 35;
+    }
+  });
+  const [widgetShowVoiceBtn, setWidgetShowVoiceBtn] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('solo_diary_widget_show_voice');
+      return raw === null ? true : raw !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [widgetShowAddBtn, setWidgetShowAddBtn] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('solo_diary_widget_show_add');
+      return raw === null ? true : raw !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [isWidgetSettingsOpen, setIsWidgetSettingsOpen] = useState<boolean>(false);
   const [pendingWidgetNav, setPendingWidgetNav] = useState<{
     id: number;
     target: WidgetTarget;
@@ -165,12 +215,55 @@ const App: React.FC = () => {
   const fetchData = useCallback(async () => {
     try {
       const db = await getDB();
-      const [entriesData, goalsData, templatesData, storedName] = await Promise.all([
+      const [
+        entriesData,
+        goalsData,
+        templatesData,
+        storedName,
+        storedBgImg,
+        storedWidgetBgFlag,
+        storedWidgetThemeMode,
+        storedWidgetTransparency,
+        storedWidgetShowVoice,
+        storedWidgetShowAdd
+      ] = await Promise.all([
         db.getAll('entries'),
         db.getAll('goals'),
         db.getAll('activity_templates'),
-        db.get('settings', 'userName')
+        db.get('settings', 'userName'),
+        db.get('settings', 'profileBgImage'),
+        db.get('settings', 'widgetCustomBgEnabled'),
+        db.get('settings', 'widgetThemeMode'),
+        db.get('settings', 'widgetBgTransparency'),
+        db.get('settings', 'widgetShowVoiceBtn'),
+        db.get('settings', 'widgetShowAddBtn')
       ]);
+
+      if (typeof storedBgImg === 'string' && storedBgImg.length > 0) {
+        setProfileBgImage(storedBgImg);
+        try { localStorage.setItem('solo_diary_profile_bg_image', storedBgImg); } catch {}
+      }
+      if (typeof storedWidgetBgFlag === 'boolean') {
+        setWidgetCustomBgEnabled(storedWidgetBgFlag);
+        try { localStorage.setItem('solo_diary_widget_custom_bg_enabled', String(storedWidgetBgFlag)); } catch {}
+      }
+      if (storedWidgetThemeMode === 'auto' || storedWidgetThemeMode === 'light' || storedWidgetThemeMode === 'dark') {
+        setWidgetThemeMode(storedWidgetThemeMode);
+        try { localStorage.setItem('solo_diary_widget_theme_mode', storedWidgetThemeMode); } catch {}
+      }
+      if (typeof storedWidgetTransparency === 'number' && Number.isFinite(storedWidgetTransparency)) {
+        const clamped = Math.max(0, Math.min(90, Math.round(storedWidgetTransparency)));
+        setWidgetBgTransparency(clamped);
+        try { localStorage.setItem('solo_diary_widget_bg_transparency', String(clamped)); } catch {}
+      }
+      if (typeof storedWidgetShowVoice === 'boolean') {
+        setWidgetShowVoiceBtn(storedWidgetShowVoice);
+        try { localStorage.setItem('solo_diary_widget_show_voice', String(storedWidgetShowVoice)); } catch {}
+      }
+      if (typeof storedWidgetShowAdd === 'boolean') {
+        setWidgetShowAddBtn(storedWidgetShowAdd);
+        try { localStorage.setItem('solo_diary_widget_show_add', String(storedWidgetShowAdd)); } catch {}
+      }
 
       const sortedEntries = (entriesData as ActivityEntry[]).sort((a, b) => {
         const dateA = a.toDate || a.fromDate || '';
@@ -221,6 +314,85 @@ const App: React.FC = () => {
     await db.put('settings', newName, 'userName');
     setUserName(newName);
   };
+
+  const handleUpdateProfileBgImage = useCallback(async (imgDataUrl: string | null) => {
+    setProfileBgImage(imgDataUrl);
+    try {
+      if (imgDataUrl) {
+        localStorage.setItem('solo_diary_profile_bg_image', imgDataUrl);
+      } else {
+        localStorage.removeItem('solo_diary_profile_bg_image');
+      }
+    } catch {
+      // Ignore localStorage quota errors; IndexedDB stores larger images cleanly
+    }
+    try {
+      const db = await getDB();
+      if (imgDataUrl) {
+        await db.put('settings', imgDataUrl, 'profileBgImage');
+      } else {
+        await db.delete('settings', 'profileBgImage');
+      }
+    } catch {
+      // ignore IDB error
+    }
+  }, []);
+
+  const handleToggleWidgetCustomBg = useCallback(async (enabled: boolean) => {
+    setWidgetCustomBgEnabled(enabled);
+    try {
+      localStorage.setItem('solo_diary_widget_custom_bg_enabled', String(enabled));
+      const db = await getDB();
+      await db.put('settings', enabled, 'widgetCustomBgEnabled');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleChangeWidgetThemeMode = useCallback(async (mode: WidgetThemeMode) => {
+    setWidgetThemeMode(mode);
+    try {
+      localStorage.setItem('solo_diary_widget_theme_mode', mode);
+      const db = await getDB();
+      await db.put('settings', mode, 'widgetThemeMode');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleChangeWidgetBgTransparency = useCallback(async (value: number) => {
+    const clamped = Math.max(0, Math.min(90, Math.round(value)));
+    setWidgetBgTransparency(clamped);
+    try {
+      localStorage.setItem('solo_diary_widget_bg_transparency', String(clamped));
+      const db = await getDB();
+      await db.put('settings', clamped, 'widgetBgTransparency');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleToggleWidgetShowVoiceBtn = useCallback(async (show: boolean) => {
+    setWidgetShowVoiceBtn(show);
+    try {
+      localStorage.setItem('solo_diary_widget_show_voice', String(show));
+      const db = await getDB();
+      await db.put('settings', show, 'widgetShowVoiceBtn');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleToggleWidgetShowAddBtn = useCallback(async (show: boolean) => {
+    setWidgetShowAddBtn(show);
+    try {
+      localStorage.setItem('solo_diary_widget_show_add', String(show));
+      const db = await getDB();
+      await db.put('settings', show, 'widgetShowAddBtn');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
 
   const syncGoalsWithEntries = useCallback(async (currentEntries: ActivityEntry[]) => {
     const db = await getDB();
@@ -274,6 +446,7 @@ const App: React.FC = () => {
       const monthShort = now.toLocaleDateString('en-US', { month: 'short' });
       const yearShort = String(now.getFullYear()).slice(-2);
       const formattedToday = `${day} ${monthLong} ${yearShort}`;
+      const formattedTodayLong = `${day} ${monthShort} ${yyyy}`;
       const monthName = `${monthLong} ${yyyy}`;
       const formattedTodayShort = `${day} ${monthShort} ${yearShort}`; // "07 Nov 26"
 
@@ -345,8 +518,7 @@ const App: React.FC = () => {
 
       const todayTotalDebit = todayEntries.reduce((s, e) => s + (Number(e.debit) || 0), 0);
       const todayTotalCredit = todayEntries.reduce((s, e) => s + (Number(e.credit) || 0), 0);
-      const primaryCurr = todayEntries.find(e => e.moneyCode)?.moneyCode;
-      const currencySymbol = primaryCurr ? getCurrencySymbol(primaryCurr) : '';
+      const currencySymbol = getCurrencySymbol(getAggregateCurrencyDisplay(todayEntries));
 
       // Format items: Time Meal Debit Credit Points (No code, no parentheses)
       const todayActivitiesList = sortedTodayEntries.map(entry => {
@@ -395,6 +567,7 @@ const App: React.FC = () => {
           creditText,
           pointsText: `${entry.points >= 0 ? '+' : ''}${entry.points || 0} pts`,
           description: (entry.description || '').trim(),
+          attachment: (entry.attachment || '').trim(),
           isGoal: Boolean(isGoal),
         };
       });
@@ -462,10 +635,14 @@ const App: React.FC = () => {
         points: lineGraphPoints,
       };
 
+      const sky = getSkyColorsForClass(currentTimeClass);
+
       AssistantActions.updateWidgetData({
+        userName: userName || 'SoloDiary',
         todayPoints,
         todayTarget,
         todayDate: formattedTodayShort,
+        todayDateLong: formattedTodayLong,
         todayProgress,
         monthPoints,
         monthTarget,
@@ -483,13 +660,22 @@ const App: React.FC = () => {
         calendarJson: JSON.stringify(calendarPayload),
         lineGraphJson: JSON.stringify(lineGraphPayload),
         isDarkMode,
+        profileBgImage: profileBgImage || '',
+        widgetCustomBgEnabled,
+        widgetThemeMode,
+        widgetBgTransparency,
+        widgetShowVoiceBtn,
+        widgetShowAddBtn,
+        skyTopColor: sky.topColor,
+        skyBottomColor: sky.bottomColor,
+        skyIsLightText: sky.isLightText,
       }).catch(() => {
         // Safe fallback on web browser
       });
     } catch {
       // ignore
     }
-  }, [entries, goals, isDarkMode]);
+  }, [entries, goals, isDarkMode, userName, profileBgImage, widgetCustomBgEnabled, widgetThemeMode, widgetBgTransparency, widgetShowVoiceBtn, widgetShowAddBtn, currentTimeClass]);
 
   useEffect(() => {
     localStorage.setItem('solo_diary_theme', isDarkMode ? 'dark' : 'light');
@@ -715,6 +901,11 @@ const App: React.FC = () => {
       setEditingEntry(null);
       setIsVoiceModalOpen(false);
       setIsStatsFullscreen(false);
+      if (target === 'solodiary_widget_settings') {
+        setIsWidgetSettingsOpen(true);
+        return;
+      }
+      setIsWidgetSettingsOpen(false);
       setCurrentPage('home');
       setPendingWidgetNav({
         id: Date.now() + Math.random(),
@@ -1042,6 +1233,8 @@ const App: React.FC = () => {
             pendingWidgetNav={pendingWidgetNav}
             entriesLoaded={entriesLoaded}
             onWidgetNavHandled={() => setPendingWidgetNav(null)}
+            profileBgImage={profileBgImage}
+            onOpenWidgetSettings={() => setIsWidgetSettingsOpen(true)}
           />
         )}
         {currentPage === 'activities' && (
@@ -1166,6 +1359,23 @@ const App: React.FC = () => {
         onFill={handleVoiceFillFromApp}
         templates={templates}
         goals={goals}
+      />
+
+      <ImageCropModal
+        isOpen={isWidgetSettingsOpen}
+        onClose={() => setIsWidgetSettingsOpen(false)}
+        profileBgImage={profileBgImage}
+        onUpdateProfileBgImage={handleUpdateProfileBgImage}
+        widgetCustomBgEnabled={widgetCustomBgEnabled}
+        onToggleWidgetCustomBg={handleToggleWidgetCustomBg}
+        widgetThemeMode={widgetThemeMode}
+        onChangeWidgetThemeMode={handleChangeWidgetThemeMode}
+        widgetBgTransparency={widgetBgTransparency}
+        onChangeWidgetBgTransparency={handleChangeWidgetBgTransparency}
+        widgetShowVoiceBtn={widgetShowVoiceBtn}
+        onToggleWidgetShowVoiceBtn={handleToggleWidgetShowVoiceBtn}
+        widgetShowAddBtn={widgetShowAddBtn}
+        onToggleWidgetShowAddBtn={handleToggleWidgetShowAddBtn}
       />
     </div>
   );

@@ -24,6 +24,13 @@ public class AssistantActionsPlugin extends Plugin {
                 SharedPreferences prefs = context.getSharedPreferences(TodayPointsWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
                 SharedPreferences.Editor editor = prefs.edit();
 
+                if (call.hasOption("userName")) {
+                    editor.putString(SoloDiaryWidgetProvider.KEY_USER_NAME, call.getString("userName"));
+                }
+                if (call.hasOption("todayDateLong")) {
+                    editor.putString(SoloDiaryWidgetProvider.KEY_TODAY_DATE_LONG, call.getString("todayDateLong"));
+                }
+
                 if (call.hasOption("todayPoints")) {
                     editor.putInt(TodayPointsWidgetProvider.KEY_TODAY_POINTS, call.getInt("todayPoints", 0));
                 }
@@ -89,8 +96,41 @@ public class AssistantActionsPlugin extends Plugin {
                     editor.putBoolean(WidgetThemeHelper.KEY_IS_DARK_MODE, Boolean.TRUE.equals(call.getBoolean("isDarkMode", true)));
                 }
 
+                if (call.hasOption("profileBgImage")) {
+                    String img = call.getString("profileBgImage", "");
+                    editor.putString(SoloDiaryWidgetProvider.KEY_PROFILE_BG_IMAGE, img != null ? img : "");
+                }
+                if (call.hasOption("widgetCustomBgEnabled")) {
+                    editor.putBoolean(SoloDiaryWidgetProvider.KEY_WIDGET_CUSTOM_BG_ENABLED, Boolean.TRUE.equals(call.getBoolean("widgetCustomBgEnabled", false)));
+                }
+                if (call.hasOption("skyTopColor")) {
+                    String top = call.getString("skyTopColor", "#172030");
+                    editor.putString(SoloDiaryWidgetProvider.KEY_SKY_TOP_COLOR, top != null ? top : "#172030");
+                }
+                if (call.hasOption("skyBottomColor")) {
+                    String bottom = call.getString("skyBottomColor", "#0F172A");
+                    editor.putString(SoloDiaryWidgetProvider.KEY_SKY_BOTTOM_COLOR, bottom != null ? bottom : "#0F172A");
+                }
+                if (call.hasOption("skyIsLightText")) {
+                    editor.putBoolean(SoloDiaryWidgetProvider.KEY_SKY_IS_LIGHT_TEXT, Boolean.TRUE.equals(call.getBoolean("skyIsLightText", true)));
+                }
+                if (call.hasOption("widgetThemeMode")) {
+                    String mode = call.getString("widgetThemeMode", "auto");
+                    editor.putString(SoloDiaryWidgetProvider.KEY_WIDGET_THEME_MODE, mode != null ? mode : "auto");
+                }
+                if (call.hasOption("widgetBgTransparency")) {
+                    editor.putInt(SoloDiaryWidgetProvider.KEY_WIDGET_BG_TRANSPARENCY, call.getInt("widgetBgTransparency", 35));
+                }
+                if (call.hasOption("widgetShowVoiceBtn")) {
+                    editor.putBoolean(SoloDiaryWidgetProvider.KEY_SHOW_VOICE_BTN, Boolean.TRUE.equals(call.getBoolean("widgetShowVoiceBtn", true)));
+                }
+                if (call.hasOption("widgetShowAddBtn")) {
+                    editor.putBoolean(SoloDiaryWidgetProvider.KEY_SHOW_ADD_BTN, Boolean.TRUE.equals(call.getBoolean("widgetShowAddBtn", true)));
+                }
+
                 editor.apply();
 
+                SoloDiaryWidgetProvider.updateAllWidgets(context);
                 TodayPointsWidgetProvider.updateAllWidgets(context);
                 MonthlyProgressWidgetProvider.updateAllWidgets(context);
                 DailyActivitiesWidgetProvider.updateAllWidgets(context);

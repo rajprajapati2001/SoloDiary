@@ -21,8 +21,8 @@
         android:layout_height="match_parent"
         android:paddingStart="9dp"
         android:paddingEnd="9dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp">
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp">
 
         <!-- Top Section: Calendar Icon, Title, Month, and Progress Percent Value -->
         <LinearLayout
@@ -105,7 +105,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Bottom Section: Monthly Target, Space Name, Points Earned, and Progress Bar -->
+        <!-- Bottom Section: Monthly Target, Space Name, Points Earned, and Dashboard-Style Progress Bar -->
         <LinearLayout
             android:id="@+id/widget_monthly_bottom"
             android:layout_width="match_parent"
@@ -167,24 +167,12 @@
                     android:includeFontPadding="false" />
             </LinearLayout>
 
-            <ProgressBar
-                android:id="@+id/widget_monthly_progress_bar"
-                style="?android:attr/progressBarStyleHorizontal"
+            <ImageView
+                android:id="@+id/widget_monthly_progress_img"
                 android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_month" />
-
-            <ProgressBar
-                android:id="@+id/widget_monthly_progress_bar_light"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_month_light"
-                android:visibility="gone" />
+                android:layout_height="12dp"
+                android:scaleType="fitXY"
+                android:contentDescription="Monthly progress bar" />
         </LinearLayout>
     </RelativeLayout>
 

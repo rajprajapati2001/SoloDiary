@@ -24,6 +24,8 @@ export type WidgetTarget =
   | 'daily_activities'
   | 'daily_activity_item'
   | 'heatmap_quickpop'
+  | 'profile_quickpop'
+  | 'solodiary_widget_settings'
   | 'calendar_view'
   | 'calendar_date'
   | 'line_graph';
@@ -35,9 +37,11 @@ export interface WidgetNavEvent {
 }
 
 export interface WidgetDataInput {
+  userName?: string;
   todayPoints?: number;
   todayTarget?: number;
   todayDate?: string;
+  todayDateLong?: string;
   todayProgress?: number;
   monthPoints?: number;
   monthTarget?: number;
@@ -55,6 +59,15 @@ export interface WidgetDataInput {
   calendarJson?: string;
   lineGraphJson?: string;
   isDarkMode?: boolean;
+  profileBgImage?: string;
+  widgetCustomBgEnabled?: boolean;
+  widgetThemeMode?: 'auto' | 'light' | 'dark';
+  widgetBgTransparency?: number;
+  widgetShowVoiceBtn?: boolean;
+  widgetShowAddBtn?: boolean;
+  skyTopColor?: string;
+  skyBottomColor?: string;
+  skyIsLightText?: boolean;
 }
 
 interface AssistantActionsPlugin {

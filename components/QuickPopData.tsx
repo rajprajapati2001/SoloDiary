@@ -20,7 +20,8 @@ import {
   Trophy,
   Activity,
   Coins,
-  ListTodo
+  ListTodo,
+  Settings
 } from 'lucide-react';
 
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
@@ -41,6 +42,8 @@ interface QuickPopDataProps {
   onUpdateUserName?: (newName: string) => void;
   scrollTarget?: 'heatmap' | null;
   onScrollTargetHandled?: () => void;
+  profileBgImage?: string | null;
+  onOpenWidgetSettings?: () => void;
 }
 
 const formatGoalDate = (dateStr?: string) => {
@@ -68,7 +71,9 @@ const QuickPopData: React.FC<QuickPopDataProps> = ({
   currentTimeClass = '',
   onUpdateUserName,
   scrollTarget = null,
-  onScrollTargetHandled
+  onScrollTargetHandled,
+  profileBgImage = null,
+  onOpenWidgetSettings
 }) => {
   // Animation states
   const shouldReduceMotion = useReducedMotion();
@@ -1282,7 +1287,17 @@ if (completionPercentage >= 85) {
                 </div>
 
                 {/* Profile Header Card */}
-                <div className={`p-6 rounded-3xl ${currentTimeClass || 'bg-slate-900'} relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg border border-white/10`}>
+                <div className={`p-6 rounded-3xl ${profileBgImage ? 'bg-slate-900 text-white' : (currentTimeClass || 'bg-slate-900')} relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg border border-white/10`}>
+                  {profileBgImage && (
+                    <>
+                      <img
+                        src={profileBgImage}
+                        alt=""
+                        className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none select-none"
+                      />
+                      <div className="absolute inset-0 bg-slate-950/45 z-0 pointer-events-none" />
+                    </>
+                  )}
                   <div className="absolute right-[-10px] bottom-[-20px] opacity-[0.08]">
                     <Trophy size={160} />
                   </div>
@@ -1366,6 +1381,22 @@ if (completionPercentage >= 85) {
                     <p className="text-[9px] mt-1 text-white/75 uppercase tracking-wider font-semibold">
                       Rank evaluated by tracking year points
                     </p>
+
+                    {/* SoloDiary Widget & Background Settings Cog */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-2.5 flex items-center justify-center sm:justify-end"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenWidgetSettings?.()}
+                        className="p-2.5 rounded-full border border-white/30 bg-slate-900/40 hover:bg-slate-900/60 text-white backdrop-blur-md shadow-sm transition-all active:scale-95"
+                        title="SoloDiary Widget & Background Settings"
+                        aria-label="SoloDiary Widget & Background Settings"
+                      >
+                        <Settings size={16} />
+                      </button>
+                    </div>
                   </div>
                 </div>
 

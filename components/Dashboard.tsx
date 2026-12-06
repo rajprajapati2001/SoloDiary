@@ -5,7 +5,7 @@ import { TodayProgressBar } from './TodayProgressBar';
 import QuickPopData from './QuickPopData';
 import TimeProgressBar from './TimeProgressBar';
 import { ActivityEntry, Goal } from '../types';
-import { TrendingUp, Award, Clock, Edit2, Trash2, Star, Banknote, Eye, EyeOff, Target, Calendar, Paperclip, Snowflake , ChartLine, ScrollText, Check, X as CloseIcon, ChevronLeft, ChevronRight, Sun, MoonStar, CloudSun, CloudMoon, Cloud, Wind, CloudDrizzle, CloudRain, CloudHail, CloudSnow, CloudLightning, Moon, type LucideIcon, ThermometerSun, Cloudy, Droplets, TimerReset } from 'lucide-react';
+import { TrendingUp, Award, Clock, Edit2, Trash2, Star, Banknote, Eye, EyeOff, Target, Calendar, Paperclip, Snowflake , ChartLine, ScrollText, Check, X as CloseIcon, ChevronLeft, ChevronRight, Sun, MoonStar, CloudSun, CloudMoon, Cloud, Wind, CloudDrizzle, CloudRain, CloudHail, CloudSnow, CloudLightning, Moon, type LucideIcon, ThermometerSun, Cloudy, Droplets, TimerReset, Trophy } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { getCurrencySymbol, getAggregateCurrencyDisplay } from '../constants';
 import { WidgetTarget } from '../assistantActions';
@@ -99,6 +99,8 @@ interface DashboardProps {
   } | null;
   entriesLoaded?: boolean;
   onWidgetNavHandled?: () => void;
+  profileBgImage?: string | null;
+  onOpenWidgetSettings?: () => void;
 }
 
 const weatherIconFromCode = (code: number | null, isDay: boolean): LucideIcon => {
@@ -114,6 +116,45 @@ const weatherIconFromCode = (code: number | null, isDay: boolean): LucideIcon =>
   return Cloud;
 };
 
+const getYearlySpaceRank = (totalPointsYear: number, year: number): string => {
+  const isLeapYear = new Date(year, 1, 29).getMonth() === 1;
+  const daysInYear = isLeapYear ? 366 : 365;
+  const completionPercentage = (totalPointsYear / (daysInYear * 100)) * 100;
+
+  if (completionPercentage > 100.0) return 'Sovereign of Space-Time';
+  if (completionPercentage === 100.0) return 'Astral Vanguard';
+
+  const spaceRanks = [
+    'Zero-G Cadence', 'Terrestrial Tether', 'Grounded Observer', 'Gravity Bound', 'Atmos Apprentice',
+    'Launchpad Larva', 'Stratosphere Scanner', 'Sub-Orbital Spotter', 'Orbit Initiate', 'Perigee Plebeian',
+    'Horizon Chaser', 'Velocity Vestige', 'Vacuum Venture', 'Cosmic Cadet', 'Nebula Neophyte',
+    'Apogee Aspirant', 'Solar Scouter', 'Flare Finder', 'Zenith Zealot', 'Eclipse Escort',
+    'Orbit Operator', 'Interstellar Intern', 'Meteor Midshipman', 'Comet Courier', 'Nova Novice',
+    'Pulsar Pacer', 'Astral Apprentice', 'Asteroid Auditor', 'Rocket Rigging', 'Void Venture',
+    'Cluster Curator', 'Elite Chronicler', 'Cosmos Cataloger', 'Nebula Notary', 'Stellar Scribe',
+    'Orbit Overseer', 'Galaxy Archivist', 'System Surveyor', 'Vector Validator', 'Sector Supervisor',
+    'Eclipse Evaluator', 'Celestial Curator', 'Flare Forecaster', 'Constellation Registrar', 'Parallax Paladin',
+    'Zenith Warden', 'Void Visualizer', 'Cosmos Cartographer', 'Nebula Navigator', 'Quasar Quorum',
+    'Continuum Keeper', 'Astral Analyst', 'Gravity Governor', 'Solar Sentinel', 'Void Vignette',
+    'Star System Sentry', 'Deep Space Dean', 'Meridian Marshal', 'Cluster Commander', 'Orbit Officer',
+    'Horizon Herald', 'Eclipse Enforcer', 'Nova Superintendent', 'Vector Vanguard', 'Epoch Examiner',
+    'Zenith Zenithith', 'Master Navigator', 'Celestial Helmsman', 'Starpath Skipper', 'Cosmic Commodore',
+    'Void Voyager', 'Nebula Skipper', 'Solar Skipper', 'Continuum Pilot', 'Deep Space Director',
+    'Stellar Steersman', 'Galaxy Guide', 'Vector Voyager', 'Orbit Orchestrator', 'Meridian Master',
+    'Zenith Pathfinder', 'Eclipse Explorer', 'Cosmos Captain', 'Sector Skipper', 'Flare Fleetmaster',
+    'Cluster Captain', 'Void Viceroy', 'Starpath Sovereign', 'Galaxy Governor', 'Celestial Commander',
+    'Nebula Noble', 'Continuum Commander', 'Deep Space Dictator', 'Solar Sovereign', 'Cosmic Chancellor',
+    'Horizon High-Admiral', 'Legendary Voyager', 'Void Visionary', 'Starpath Sage', 'Celestial Paragon',
+    'Galaxy Guardian'
+  ];
+
+  if (completionPercentage >= 0) {
+    const rankIndex = Math.floor(completionPercentage);
+    return spaceRanks[rankIndex] || 'Zero-G Cadence';
+  }
+  return 'Zero-G Cadence';
+};
+
 const Dashboard: React.FC<DashboardProps> = ({
   userName,
   entries,
@@ -126,7 +167,9 @@ const Dashboard: React.FC<DashboardProps> = ({
   currentTimeClass,
   pendingWidgetNav = null,
   entriesLoaded = true,
-  onWidgetNavHandled
+  onWidgetNavHandled,
+  profileBgImage = null,
+  onOpenWidgetSettings
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState(userName);
@@ -148,6 +191,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [quickPopScrollTarget, setQuickPopScrollTarget] = useState<'heatmap' | null>(null);
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  const [highlightNonce, setHighlightNonce] = useState(0);
   const [activeNavCommand, setActiveNavCommand] = useState<{
     id: number;
     target: WidgetTarget;
@@ -156,6 +200,14 @@ const Dashboard: React.FC<DashboardProps> = ({
   } | null>(null);
   const lastHandledNavIdRef = useRef<number | null>(null);
   const shouldReduceMotion = useReducedMotion();
+
+  const triggerEntryHighlight = (entryId: string) => {
+    setHighlightNonce(n => n + 1);
+    setHighlightedEntryId(entryId);
+    window.setTimeout(() => {
+      setHighlightedEntryId(prev => (prev === entryId ? null : prev));
+    }, 2500);
+  };
 
   const scrollToActivity = (entryId: string, date?: string) => {
     if (date) {
@@ -172,8 +224,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             behavior: 'smooth',
             block: 'center'
           });
-          setHighlightedEntryId(entryId);
-          setTimeout(() => setHighlightedEntryId(null), 1800);
+          triggerEntryHighlight(entryId);
         }, 350);
       }, 250);
 
@@ -184,8 +235,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       behavior: 'smooth',
       block: 'center'
     });
-    setHighlightedEntryId(entryId);
-    setTimeout(() => setHighlightedEntryId(null), 1800);
+    triggerEntryHighlight(entryId);
   };
 
   const [popDataConfig, setPopDataConfig] = useState<{
@@ -221,14 +271,21 @@ const Dashboard: React.FC<DashboardProps> = ({
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     const triggerSectionHighlight = (key: string) => {
+      setHighlightNonce(n => n + 1);
       setHighlightedSection(key);
       window.setTimeout(() => {
         setHighlightedSection(prev => (prev === key ? null : prev));
-      }, 1800);
+      }, 2500);
     };
 
     if (cmd.target === 'heatmap_quickpop') {
       setQuickPopScrollTarget('heatmap');
+      setPopDataConfig({ isOpen: true, type: 'profile' });
+      return;
+    }
+
+    if (cmd.target === 'profile_quickpop') {
+      setQuickPopScrollTarget(null);
       setPopDataConfig({ isOpen: true, type: 'profile' });
       return;
     }
@@ -249,10 +306,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           if (itemEl) {
             itemEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
             if (cmd.entryId) {
-              setHighlightedEntryId(cmd.entryId);
-              window.setTimeout(() => {
-                setHighlightedEntryId(prev => (prev === cmd.entryId ? null : prev));
-              }, 2000);
+              triggerEntryHighlight(cmd.entryId);
             }
           } else {
             triggerSectionHighlight('daily_activities');
@@ -370,13 +424,7 @@ const selectedYear = dateObj.getFullYear();
   const monthCashBalance = totalMonthCredit - totalMonthDebit;
 
 const yearlyEntries = useMemo(
-  () => entries.filter(e => {
-    try {
-      return new Date(e.fromDate || e.toDate).getFullYear() === selectedYear;
-    } catch {
-      return false;
-    }
-  }),
+  () => entries.filter(e => String(e.fromDate || e.toDate || '').startsWith(`${selectedYear}-`)),
   [entries, selectedYear]
 );
 
@@ -384,6 +432,10 @@ const totalYearlyPoints = useMemo(
   () => yearlyEntries.reduce((s, e) => s + (e.points || 0), 0),
   [yearlyEntries]
 );
+  const yearlySpaceRank = useMemo(
+    () => getYearlySpaceRank(totalYearlyPoints, selectedYear),
+    [totalYearlyPoints, selectedYear]
+  );
   const yearlyGoalsAchieved = useMemo(() => goals.filter(g => g.achievedAt && new Date(g.achievedAt).getFullYear() === selectedYear).length, [goals, selectedYear]);
 
   // Optimized graphData dependency calculation
@@ -478,8 +530,18 @@ const totalYearlyPoints = useMemo(
       */}
       <div 
         onClick={() => openQuickPop('profile')}
-        className={`relative flex flex-col md:flex-row items-center justify-between md:gap-6 gap-3 mb-4 bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm overflow-hidden cursor-pointer group/card transition-all duration-300 hover:shadow-md ${currentTimeClass}`}
+        className={`relative flex flex-col md:flex-row items-center justify-between md:gap-6 gap-3 mb-4 bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm overflow-hidden cursor-pointer group/card transition-all duration-300 hover:shadow-md ${profileBgImage ? 'text-white' : currentTimeClass}`}
       >
+        {profileBgImage && (
+          <>
+            <img
+              src={profileBgImage}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none select-none"
+            />
+            <div className="absolute inset-0 bg-slate-950/45 z-0 pointer-events-none" />
+          </>
+        )}
         
         {/* AMBIENT BACKGROUND WEATHER ENVIRONMENT */}
         <div className="absolute inset-0 pointer-events-none select-none z-0">
@@ -585,7 +647,7 @@ const totalYearlyPoints = useMemo(
                 className="flex items-center gap-3 justify-center md:justify-start group text-left"
               >
                 <div className="text-left select-none">
-                  <TextFixing text={userName} className="text-3xl md:text-4xl font-black uppercase tracking-tight group-hover/card:underline decoration-dotted decoration-2 text-gray-900 dark:text-white" />
+                  <TextFixing text={userName} className={`text-3xl md:text-4xl font-black uppercase tracking-tight group-hover/card:underline decoration-dotted decoration-2 ${profileBgImage ? 'text-white drop-shadow' : 'text-gray-900 dark:text-white'}`} />
                 </div>
                 
                 <motion.button 
@@ -600,9 +662,16 @@ const totalYearlyPoints = useMemo(
             )}
           </AnimatePresence>
           <p className="text-sm font-medium mt-2">
-            <span className="text-blue-600 dark:text-blue-400 font-bold">Tracking data:</span>
-            <span className="ml-2 font-bold text-gray-700 dark:text-gray-300">{formattedTrackingDate}</span>
+            <span className={profileBgImage ? 'text-blue-300 font-bold' : 'text-blue-600 dark:text-blue-400 font-bold'}>Tracking data:</span>
+            <span className={`ml-2 font-bold ${profileBgImage ? 'text-white/95' : 'text-gray-700 dark:text-gray-300'}`}>{formattedTrackingDate}</span>
           </p>
+          {/* Mobile Space Name Badge (matches Monthly Points Space Name, simple without shimmer) */}
+          <div className="md:hidden mt-2.5 flex justify-center">
+            <div className={`px-3.5 py-1.5 rounded-2xl border font-black text-xs inline-flex items-center gap-2 backdrop-blur-md shadow-sm ${profileBgImage ? 'bg-white/20 border-white/35 text-white' : 'bg-white/20 border-white/30'}`}>
+              <Trophy size={13} className="text-amber-400 dark:text-amber-300 shrink-0" />
+              <span className="tracking-wide">{yearlySpaceRank}</span>
+            </div>
+          </div>
         </div>
 
         {/* Right column: Live Clock wrapper
@@ -624,8 +693,11 @@ const totalYearlyPoints = useMemo(
   <div 
     ref={todayPointsRef}
     onClick={() => openQuickPop('daily')} 
-    className={`scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border cursor-pointer hover:border-emerald-500/40 transition-all group ${highlightedSection === 'today_points' ? 'border-emerald-500 ring-2 ring-emerald-500/60 shadow-lg shadow-emerald-500/20' : 'border-gray-100 dark:border-slate-700'}`}
+    className="scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 cursor-pointer hover:border-emerald-500/40 transition-all group"
   >
+    {highlightedSection === 'today_points' && (
+      <span key={`hl-today-${highlightNonce}`} className="widget-focus-overlay widget-hl-emerald" aria-hidden="true" />
+    )}
     {/* Large Background Icon */}
     <Target className="absolute -left-4 -bottom-4 text-emerald-500 opacity-10 dark:opacity-10 pointer-events-none transform group-hover:scale-110 transition-transform duration-500" size={120} />
     
@@ -651,8 +723,11 @@ const totalYearlyPoints = useMemo(
   <div 
     ref={monthlyProgressRef}
     onClick={() => openQuickPop('monthly_pts')} 
-    className={`scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border cursor-pointer hover:border-blue-500/40 transition-all group ${highlightedSection === 'monthly_progress' ? 'border-blue-500 ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}
+    className="scroll-mt-20 relative overflow-hidden bg-white dark:bg-slate-800 md:p-6 p-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 cursor-pointer hover:border-blue-500/40 transition-all group"
   >
+    {highlightedSection === 'monthly_progress' && (
+      <span key={`hl-month-${highlightNonce}`} className="widget-focus-overlay widget-hl-blue" aria-hidden="true" />
+    )}
     {/* Large Background Icon */}
     <Calendar className="absolute -left-4 -bottom-4 text-blue-500 opacity-10 dark:opacity-10 pointer-events-none transform group-hover:scale-110 transition-transform duration-500" size={120} />
     
@@ -741,12 +816,18 @@ const totalYearlyPoints = useMemo(
 </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 md:gap-6 gap-3">
-        <div ref={calendarSectionRef} className={`lg:col-span-1 scroll-mt-20 rounded-2xl transition-all ${highlightedSection === 'calendar_view' ? 'ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : ''}`}>
+        <div ref={calendarSectionRef} className="lg:col-span-1 scroll-mt-20 relative rounded-2xl transition-all">
+          {highlightedSection === 'calendar_view' && (
+            <span key={`hl-cal-${highlightNonce}`} className="widget-focus-overlay widget-hl-blue" aria-hidden="true" />
+          )}
           <CalendarView entries={entries} goals={goals} selectedDate={selectedDate} onSelectDate={onSelectDate} onMonthChange={(m, y) => onSelectDate(`${y}-${m}-01`)} />
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div ref={lineGraphSectionRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-3 pl-2 pr-2 rounded-2xl shadow-sm border relative transition-all ${highlightedSection === 'line_graph' ? 'border-emerald-500 ring-2 ring-emerald-500/60 shadow-lg shadow-emerald-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
+          <div ref={lineGraphSectionRef} className="scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-3 pl-2 pr-2 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 relative transition-all">
+            {highlightedSection === 'line_graph' && (
+              <span key={`hl-line-${highlightNonce}`} className="widget-focus-overlay widget-hl-emerald" aria-hidden="true" />
+            )}
             <div className="flex justify-between items-start">
               <h3 className="inline-flex items-center gap-5 pl-4 pr-4 text-lg font-bold uppercase tracking-tighter mb-6 text-gray-800 dark:text-white">
                 <ChartLine className="text-green-500 shrink-0" size={30} />
@@ -766,7 +847,10 @@ const totalYearlyPoints = useMemo(
           </div>
 
       {/* Todays Progress Bar */}
-      <div ref={activityArchRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-1 pt-3 pb-3 rounded-2xl shadow-sm border relative overflow-visible transition-all ${highlightedSection === 'activity_architecture' ? 'border-blue-500 ring-2 ring-blue-500/60 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
+      <div ref={activityArchRef} className="scroll-mt-20 bg-white dark:bg-slate-800 md:p-6 p-1 pt-3 pb-3 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 relative overflow-visible transition-all">
+      {highlightedSection === 'activity_architecture' && (
+        <span key={`hl-arch-${highlightNonce}`} className="widget-focus-overlay widget-hl-blue" aria-hidden="true" />
+      )}
       <div className="flex items-center justify-between mb-2">
         <h3 className="inline-flex items-center pl-2 gap-3 text-lg font-bold uppercase tracking-tighter text-gray-800 dark:text-white">
           <Clock className="text-blue-500 shrink-0" size={24} />
@@ -781,7 +865,10 @@ const totalYearlyPoints = useMemo(
           />
       </div>    
 
-          <div ref={activitiesListSectionRef} className={`scroll-mt-20 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border md:p-6 p-0 transition-all ${highlightedSection === 'daily_activities' ? 'border-pink-500 ring-2 ring-pink-500/60 shadow-lg shadow-pink-500/20' : 'border-gray-100 dark:border-slate-700'}`}>
+          <div ref={activitiesListSectionRef} className="scroll-mt-20 relative bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 md:p-6 p-0 transition-all">
+            {highlightedSection === 'daily_activities' && (
+              <span key={`hl-acts-${highlightNonce}`} className="widget-focus-overlay widget-hl-pink" aria-hidden="true" />
+            )}
             <div className="flex items-center justify-between md:p-0 p-3 pb-0 mb-1">
               <h3 className="inline-flex items-center md:gap-5 gap-2 text-lg font-bold text-gray-800 dark:text-white uppercase tracking-tighter">
                 <ScrollText className="text-pink-500 shrink-0" size={30} />
@@ -818,8 +905,11 @@ const totalYearlyPoints = useMemo(
                         exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                         transition={shouldReduceMotion ? { duration: 0.15 } : { type: 'spring', stiffness: 320, damping: 30, mass: 0.7 }}
                         layout
-                        className={`scroll-mt-24 group md:p-4 p-3 rounded-2xl border bg-gray-50 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-800 transition-all shadow-sm ${highlightedEntryId === entry.id ? 'border-blue-500 ring-2 ring-blue-500/75 shadow-lg shadow-blue-500/20' : 'border-gray-100 dark:border-slate-700'}`}
+                        className="relative scroll-mt-24 group md:p-4 p-3 rounded-2xl border border-gray-100 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-800 transition-all shadow-sm"
                       >
+                        {highlightedEntryId === entry.id && (
+                          <span key={`hl-entry-${entry.id}-${highlightNonce}`} className="widget-focus-overlay widget-hl-blue" aria-hidden="true" />
+                        )}
                         <div className="flex items-start gap-3">
                           <div className={`md:w-12 md:h-12 w-10 h-10 rounded-xl flex items-center justify-center font-black md:text-xs text-[10px] shrink-0 ${isGoal ? 'bg-emerald-600' : 'bg-blue-600'} text-white shadow-lg`}>
                             {entry.code}
@@ -924,6 +1014,8 @@ const totalYearlyPoints = useMemo(
         onUpdateUserName={onUpdateUserName}
         scrollTarget={quickPopScrollTarget}
         onScrollTargetHandled={() => setQuickPopScrollTarget(null)}
+        profileBgImage={profileBgImage}
+        onOpenWidgetSettings={onOpenWidgetSettings}
       />
     </div>
   );

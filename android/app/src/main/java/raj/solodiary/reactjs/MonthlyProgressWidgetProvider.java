@@ -13,7 +13,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
-import android.view.View;
 import android.widget.RemoteViews;
 
 import java.text.SimpleDateFormat;
@@ -85,9 +84,10 @@ public class MonthlyProgressWidgetProvider extends AppWidgetProvider {
         boolean isTall = minHeightDp >= 85;
         boolean isExtraTall = minHeightDp >= 135;
 
+        int hPadDp = isWide ? 12 : 9;
         float density = context.getResources().getDisplayMetrics().density;
-        int hPad = Math.round((isWide ? 12 : 9) * density);
-        int vPad = Math.round((isTall ? (isExtraTall ? 14 : 11) : 6) * density);
+        int hPad = Math.round(hPadDp * density);
+        int vPad = Math.round((isTall ? (isExtraTall ? 14 : 11) : 5) * density);
 
         float titleSp = isWide ? (isTall ? 15f : 13.5f) : (isTall ? 13f : 11.5f);
         float dateSp = isTall ? 11f : 9f;
@@ -138,14 +138,10 @@ public class MonthlyProgressWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_monthly_points_label, formattedPoints + " pts");
 
         int clampedProgress = Math.max(0, Math.min(progress, 100));
-        if (isDark) {
-            views.setViewVisibility(R.id.widget_monthly_progress_bar, View.VISIBLE);
-            views.setViewVisibility(R.id.widget_monthly_progress_bar_light, View.GONE);
-            views.setProgressBar(R.id.widget_monthly_progress_bar, 100, clampedProgress, false);
-        } else {
-            views.setViewVisibility(R.id.widget_monthly_progress_bar, View.GONE);
-            views.setViewVisibility(R.id.widget_monthly_progress_bar_light, View.VISIBLE);
-            views.setProgressBar(R.id.widget_monthly_progress_bar_light, 100, clampedProgress, false);
+        int barWidthDp = Math.max(120, minWidthDp - (hPadDp * 2));
+        Bitmap barBitmap = WidgetThemeHelper.renderProgressBarBitmap(context, barWidthDp, 12, clampedProgress, false, false, isDark);
+        if (barBitmap != null) {
+            views.setImageViewBitmap(R.id.widget_monthly_progress_img, barBitmap);
         }
 
         // Click to launch app to Homepage & scroll to Monthly Progress

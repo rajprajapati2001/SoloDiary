@@ -42,8 +42,8 @@
     <path android:fillColor="#94A3B8" android:pathData="M14,64 L118,64 A2.5,2.5 0 0,1 120.5,66.5 L120.5,67.5 A2.5,2.5 0 0,1 118,70 L14,70 A2.5,2.5 0 0,1 11.5,67.5 L11.5,66.5 A2.5,2.5 0 0,1 14,64 Z" />
     <path android:fillColor="#10B981" android:pathData="M266,64 L286,64 A2.5,2.5 0 0,1 288.5,66.5 L288.5,67.5 A2.5,2.5 0 0,1 286,70 L266,70 A2.5,2.5 0 0,1 263.5,67.5 L263.5,66.5 A2.5,2.5 0 0,1 266,64 Z" />
 
-    <!-- Progress Bar Track + Green Fill -->
-    <path android:fillColor="#0F172A" android:strokeColor="#334155" android:strokeWidth="1" android:pathData="M16,78 L284,78 A4.5,4.5 0 0,1 288.5,82.5 L288.5,83.5 A4.5,4.5 0 0,1 284,88 L16,88 A4.5,4.5 0 0,1 11.5,83.5 L11.5,82.5 A4.5,4.5 0 0,1 16,78 Z" />
-    <path android:fillColor="#10B981" android:pathData="M16,78.5 L242,78.5 A4,4 0 0,1 246,82.5 L246,83.5 A4,4 0 0,1 242,87.5 L16,87.5 A4,4 0 0,1 12,83.5 L12,82.5 A4,4 0 0,1 16,78.5 Z" />
+    <!-- Dashboard-style Capsule Progress Bar Track + Inset Green Fill -->
+    <path android:fillColor="#0F172A" android:strokeColor="#64748B" android:strokeWidth="1" android:pathData="M17,75 L283,75 A5.5,5.5 0 0,1 288.5,80.5 L288.5,82.5 A5.5,5.5 0 0,1 283,88 L17,88 A5.5,5.5 0 0,1 11.5,82.5 L11.5,80.5 A5.5,5.5 0 0,1 17,75 Z" />
+    <path android:fillColor="#10B981" android:pathData="M18,77.5 L242,77.5 A3.5,3.5 0 0,1 245.5,81 L245.5,82 A3.5,3.5 0 0,1 242,85.5 L18,85.5 A3.5,3.5 0 0,1 14.5,82 L14.5,81 A3.5,3.5 0 0,1 18,77.5 Z" />
 
 </vector>

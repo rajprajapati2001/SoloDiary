@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="220dp"
+    android:minHeight="180dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="150dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_solodiary"
+    android:description="@string/widget_solodiary_description"
+    android:previewImage="@drawable/widget_solodiary_preview"
+    android:previewLayout="@layout/widget_solodiary_preview_layout"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen">
+</appwidget-provider>

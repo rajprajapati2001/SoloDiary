@@ -21,8 +21,8 @@
         android:layout_height="match_parent"
         android:paddingStart="9dp"
         android:paddingEnd="9dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp">
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp">
 
         <!-- Top Section: Target Icon, Title, Date, and Points Value -->
         <LinearLayout
@@ -105,7 +105,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Bottom Section: Daily Target and Green Progress Bar (Dark & Light variants) -->
+        <!-- Bottom Section: Daily Target and Dashboard-Style Progress Bar -->
         <LinearLayout
             android:id="@+id/widget_today_bottom"
             android:layout_width="match_parent"
@@ -143,24 +143,12 @@
                     android:includeFontPadding="false" />
             </LinearLayout>
 
-            <ProgressBar
-                android:id="@+id/widget_today_progress_bar"
-                style="?android:attr/progressBarStyleHorizontal"
+            <ImageView
+                android:id="@+id/widget_today_progress_img"
                 android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_today" />
-
-            <ProgressBar
-                android:id="@+id/widget_today_progress_bar_light"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_today_light"
-                android:visibility="gone" />
+                android:layout_height="12dp"
+                android:scaleType="fitXY"
+                android:contentDescription="Today progress bar" />
         </LinearLayout>
     </RelativeLayout>
 

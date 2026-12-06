@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="280dp"
+    android:height="220dp"
+    android:viewportWidth="280"
+    android:viewportHeight="220">
+
+    <!-- Main Card Background -->
+    <path
+        android:fillColor="#172030"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.5"
+        android:pathData="M16,1 L264,1 A15,15 0 0,1 279,16 L279,204 A15,15 0 0,1 264,219 L16,219 A15,15 0 0,1 1,204 L1,16 A15,15 0 0,1 16,1 Z" />
+
+    <!-- Subtle Top-Left Faded Open Book Watermark (Neutral Slate) -->
+    <group>
+        <clip-path android:pathData="M16,1.5 L264,1.5 L264,218.5 L1.5,218.5 L1.5,16 A14.5,14.5 0 0,1 16,1.5 Z" />
+        <group
+            android:translateX="-8"
+            android:translateY="-8"
+            android:scaleX="3.5"
+            android:scaleY="3.5">
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#94A3B8"
+                android:strokeAlpha="0.09"
+                android:strokeWidth="1.6"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:pathData="M2,3 H8 A4,4 0 0,1 12,7 V21 A3,3 0 0,0 9,18 H2 Z M22,3 H16 A4,4 0 0,0 12,7 V21 A3,3 0 0,1 15,18 H22 Z" />
+        </group>
+    </group>
+
+    <!-- Header Row: Neutral Frosted Blur Pill (Icon + SoloDiary) & Blur Cog Circle -->
+    <path
+        android:fillColor="#1CFFFFFF"
+        android:pathData="M23,7 L125,7 A15,15 0 0,1 140,22 L140,22 A15,15 0 0,1 125,37 L23,37 A15,15 0 0,1 8,22 L8,22 A15,15 0 0,1 23,7 Z" />
+    <path
+        android:fillColor="#29FFFFFF"
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="0.9"
+        android:pathData="M23,9 L124,9 A13,13 0 0,1 137,22 L137,22 A13,13 0 0,1 124,35 L23,35 A13,13 0 0,1 10,22 L10,22 A13,13 0 0,1 23,9 Z" />
+
+    <!-- Circular App Logo in Pill -->
+    <path
+        android:fillColor="#0D2B49"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M23,12 A10,10 0 1,0 23,32 A10,10 0 1,0 23,12 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.5,19 L23,21 L27.5,19 L27.5,24.5 L23,26.5 L18.5,24.5 Z" />
+
+    <!-- "SoloDiary" Label Bar (White opposite Dark BG) inside Blur Pill -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,19.5 L108,19.5 A2.5,2.5 0 0,1 110.5,22 L110.5,22 A2.5,2.5 0 0,1 108,24.5 L43,24.5 A2.5,2.5 0 0,1 40.5,22 L40.5,22 A2.5,2.5 0 0,1 43,19.5 Z" />
+
+    <!-- Right Blur Frosted Circle with White Cog -->
+    <path
+        android:fillColor="#1CFFFFFF"
+        android:pathData="M256,7 A15,15 0 1,0 256,37 A15,15 0 1,0 256,7 Z" />
+    <path
+        android:fillColor="#29FFFFFF"
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="0.9"
+        android:pathData="M256,9 A13,13 0 1,0 256,35 A13,13 0 1,0 256,9 Z" />
+    <group
+        android:translateX="247"
+        android:translateY="13"
+        android:scaleX="0.75"
+        android:scaleY="0.75">
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,19 A7,7 0 1,0 12,5 A7,7 0 1,0 12,19 Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,14 A2,2 0 1,0 12,10 A2,2 0 1,0 12,14 Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M12,2 V4 M12,20 V22 M2,12 H4 M20,12 H22" />
+    </group>
+
+    <!-- 3 Status Pills Row (with extra breathing distance from Header Row) -->
+    <path android:fillColor="#2B22C55E" android:strokeColor="#4ADE80" android:strokeWidth="1" android:pathData="M16,46 L50,46 A7,7 0 0,1 57,53 L57,53 A7,7 0 0,1 50,60 L16,60 A7,7 0 0,1 9,53 L9,53 A7,7 0 0,1 16,46 Z" />
+    <path android:fillColor="#1EFFFFFF" android:strokeColor="#94A3B8" android:strokeWidth="1" android:pathData="M96,46 L184,46 A7,7 0 0,1 191,53 L191,53 A7,7 0 0,1 184,60 L96,60 A7,7 0 0,1 89,53 L89,53 A7,7 0 0,1 96,46 Z" />
+    <path android:fillColor="#260EA5E9" android:strokeColor="#38BDF8" android:strokeWidth="1" android:pathData="M230,46 L264,46 A7,7 0 0,1 271,53 L271,53 A7,7 0 0,1 264,60 L230,60 A7,7 0 0,1 223,53 L223,53 A7,7 0 0,1 230,46 Z" />
+
+    <!-- Stacked Progress Bar 1: Today's Points (Left -> Right Green) -->
+    <path android:fillColor="#0F172A" android:strokeColor="#94A3B8" android:strokeWidth="0.9" android:pathData="M14,67 L266,67 A4.5,4.5 0 0,1 270.5,71.5 L270.5,71.5 A4.5,4.5 0 0,1 266,76 L14,76 A4.5,4.5 0 0,1 9.5,71.5 L9.5,71.5 A4.5,4.5 0 0,1 14,67 Z" />
+    <path android:fillColor="#22C55E" android:pathData="M14,68.5 L98,68.5 A3,3 0 0,1 101,71.5 L101,71.5 A3,3 0 0,1 98,74.5 L14,74.5 A3,3 0 0,1 11,71.5 L11,71.5 A3,3 0 0,1 14,68.5 Z" />
+
+    <!-- Stacked Progress Bar 2: Monthly Progress (Flipped Right -> Left Blue-Emerald) -->
+    <path android:fillColor="#0F172A" android:strokeColor="#94A3B8" android:strokeWidth="0.9" android:pathData="M14,80 L266,80 A4.5,4.5 0 0,1 270.5,84.5 L270.5,84.5 A4.5,4.5 0 0,1 266,89 L14,89 A4.5,4.5 0 0,1 9.5,84.5 L9.5,84.5 A4.5,4.5 0 0,1 14,80 Z" />
+    <path android:fillColor="#60A5FA" android:pathData="M108,81.5 L266,81.5 A3,3 0 0,1 269,84.5 L269,84.5 A3,3 0 0,1 266,87.5 L108,87.5 A3,3 0 0,1 105,84.5 L105,84.5 A3,3 0 0,1 108,81.5 Z" />
+
+    <!-- Target & Zap Monthly Total Row -->
+    <path android:fillColor="#94A3B8" android:pathData="M15,95 L84,95 A2,2 0 0,1 86,97 A2,2 0 0,1 84,99 L15,99 A2,2 0 0,1 13,97 A2,2 0 0,1 15,95 Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M214,93 L217,97 L214,97 L216,101 L219,96.5 L216.5,96.5 Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M224,95 L265,95 A2,2 0 0,1 267,97 A2,2 0 0,1 265,99 L224,99 A2,2 0 0,1 222,97 A2,2 0 0,1 224,95 Z" />
+
+    <!-- Larger Date Dot Row & 3 Summary Badges -->
+    <path android:fillColor="#38BDF8" android:pathData="M13,106.5 A3.5,3.5 0 1,0 13,113.5 A3.5,3.5 0 1,0 13,106.5 Z" />
+    <path android:fillColor="#7DD3FC" android:pathData="M23,107.5 L120,107.5 A2.5,2.5 0 0,1 122.5,110 A2.5,2.5 0 0,1 120,112.5 L23,112.5 A2.5,2.5 0 0,1 20.5,110 A2.5,2.5 0 0,1 23,107.5 Z" />
+    <path android:fillColor="#0C2538" android:strokeColor="#0284C7" android:strokeWidth="0.9" android:pathData="M162,104 L192,104 A4.5,4.5 0 0,1 196.5,108.5 L196.5,111.5 A4.5,4.5 0 0,1 192,116 L162,116 A4.5,4.5 0 0,1 157.5,111.5 L157.5,108.5 A4.5,4.5 0 0,1 162,104 Z" />
+    <path android:fillColor="#06281B" android:strokeColor="#059669" android:strokeWidth="0.9" android:pathData="M201,104 L230,104 A4.5,4.5 0 0,1 234.5,108.5 L234.5,111.5 A4.5,4.5 0 0,1 230,116 L201,116 A4.5,4.5 0 0,1 196.5,111.5 L196.5,108.5 A4.5,4.5 0 0,1 201,104 Z" />
+    <path android:fillColor="#2A1215" android:strokeColor="#DC2626" android:strokeWidth="0.9" android:pathData="M239,104 L266,104 A4.5,4.5 0 0,1 270.5,108.5 L270.5,111.5 A4.5,4.5 0 0,1 266,116 L239,116 A4.5,4.5 0 0,1 234.5,111.5 L234.5,108.5 A4.5,4.5 0 0,1 239,104 Z" />
+
+    <!-- Activity Rows -->
+    <path android:fillColor="#0F172A" android:strokeColor="#334155" android:strokeWidth="0.9" android:pathData="M15,123 L265,123 A6,6 0 0,1 271,129 L271,134 A6,6 0 0,1 265,140 L15,140 A6,6 0 0,1 9,134 L9,129 A6,6 0 0,1 15,123 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M18,130 L108,130 A2,2 0 0,1 110,132 A2,2 0 0,1 108,134 L18,134 A2,2 0 0,1 16,132 A2,2 0 0,1 18,130 Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M236,130 L262,130 A2,2 0 0,1 264,132 A2,2 0 0,1 262,134 L236,134 A2,2 0 0,1 234,132 A2,2 0 0,1 236,130 Z" />
+
+    <path android:fillColor="#0F172A" android:strokeColor="#334155" android:strokeWidth="0.9" android:pathData="M15,145 L265,145 A6,6 0 0,1 271,151 L271,175 A6,6 0 0,1 265,181 L15,181 A6,6 0 0,1 9,175 L9,151 A6,6 0 0,1 15,145 Z" />
+    <path android:fillColor="#10B981" android:pathData="M18,152 L122,152 A2,2 0 0,1 124,154 A2,2 0 0,1 122,156 L18,156 A2,2 0 0,1 16,154 A2,2 0 0,1 18,152 Z" />
+    <path android:fillColor="#94A3B8" android:pathData="M18,164 L188,164 A2,2 0 0,1 190,166 A2,2 0 0,1 188,168 L18,168 A2,2 0 0,1 16,166 A2,2 0 0,1 18,164 Z" />
+    <path android:fillColor="#1E3A8A" android:strokeColor="#3B82F6" android:strokeWidth="0.8" android:pathData="M254,162 L262,162 A3,3 0 0,1 265,165 L265,173 A3,3 0 0,1 262,176 L254,176 A3,3 0 0,1 251,173 L251,165 A3,3 0 0,1 254,162 Z" />
+
+    <!-- Bottom-Right Floating Voice & Plus Buttons -->
+    <path android:fillColor="#7C3AED" android:pathData="M221,182 A14,14 0 1,0 221,210 A14,14 0 1,0 221,182 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M221,191 V197 M218,196 A3,3 0 0,0 224,196 M221,199 V202" />
+    <path android:fillColor="#3B82F6" android:pathData="M255,182 A14,14 0 1,0 255,210 A14,14 0 1,0 255,182 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:pathData="M255,190 V202 M249,196 H261" />
+
+</vector>
