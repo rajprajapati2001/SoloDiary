@@ -27,6 +27,8 @@ import {
   Search,
   ChartNetwork,
   ArrowUpDown,
+  Loader2,
+  CalendarDays,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import LineGraph from './LineGraph';
@@ -138,6 +140,11 @@ export interface MonthlyReportGeneratorProps {
   isDesktop: boolean;
   onDesktopChange: (isDesktop: boolean) => void;
   onFullscreenChange?: (isFullscreen: boolean) => void;
+  isPreviewOpen?: boolean;
+  onPreviewToggle?: () => void;
+  isActiveReport?: boolean;
+  onActivateReport?: () => void;
+  hideControls?: boolean;
 }
 
 const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
@@ -147,6 +154,11 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   isDesktop,
   onDesktopChange,
   onFullscreenChange,
+  isPreviewOpen = false,
+  onPreviewToggle,
+  isActiveReport = true,
+  onActivateReport,
+  hideControls = false,
 }) => {
   const [rankSpaceName, setRankSpaceName] = useState<string>('Zero-G Cadence');
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -165,9 +177,19 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   const [financeHighlight, setFinanceHighlight] = useState<'net' | 'debit' | 'credit' | 'goals' | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [isClosingDesktop, setIsClosingDesktop] = useState(false);
+  const [tempExportMount, setTempExportMount] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'pdf' | 'html' | 'png' | null>(null);
+  const [tableHoverTooltip, setTableHoverTooltip] = useState<{
+    x: number;
+    y: number;
+    title: string;
+    points: number;
+    goals: Goal[];
+  } | null>(null);
 
   const reportWrapperRef = useRef<HTMLDivElement>(null);
   const printableReportRef = useRef<HTMLDivElement>(null);
+  const isReportMounted = isDesktop || isPreviewOpen || tempExportMount;
 
   const months = [
     { v: '01', l: 'January' }, { v: '02', l: 'February' }, { v: '03', l: 'March' },
@@ -177,9 +199,57 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   ];
 
   const currentYearNum = new Date().getFullYear();
-  const startYear = 2025;
-  const endYear = currentYearNum + 5;
-  const yearsList = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
+
+  const yearsWithData = useMemo(() => {
+    const set = new Set<number>();
+    const addYear = (val?: string | number) => {
+      if (val === undefined || val === null) return;
+      const y = typeof val === 'number' ? val : parseInt(String(val).split('-')[0], 10);
+      if (!Number.isNaN(y) && y >= 1970 && y <= 2999) {
+        set.add(y);
+      }
+    };
+    entries.forEach(e => {
+      addYear(e.fromDate);
+      addYear(e.toDate);
+    });
+    goals.forEach(g => {
+      addYear(g.deadlineYear);
+      addYear(g.achievedAt);
+    });
+    return set;
+  }, [entries, goals]);
+
+  const yearsList = useMemo(() => {
+    const set = new Set<number>(yearsWithData);
+    const startYear = 2025;
+    const endYear = currentYearNum + 5;
+    for (let y = startYear; y <= endYear; y++) {
+      set.add(y);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [yearsWithData, currentYearNum]);
+
+  const monthsWithDataInSelectedYear = useMemo(() => {
+    const set = new Set<string>();
+    entries.forEach(e => {
+      const fParts = (e.fromDate || '').split('-');
+      if (fParts[0] === selectedYear && fParts[1]) set.add(fParts[1].padStart(2, '0'));
+      const tParts = (e.toDate || '').split('-');
+      if (tParts[0] === selectedYear && tParts[1]) set.add(tParts[1].padStart(2, '0'));
+    });
+    goals.forEach(g => {
+      if (String(g.deadlineYear) === selectedYear && g.deadlineMonth) {
+        const mObj = months.find(m => m.l.toLowerCase() === g.deadlineMonth.toLowerCase());
+        if (mObj) set.add(mObj.v);
+      }
+      if (g.achievedAt) {
+        const aParts = g.achievedAt.split('-');
+        if (aParts[0] === selectedYear && aParts[1]) set.add(aParts[1].padStart(2, '0'));
+      }
+    });
+    return set;
+  }, [entries, goals, selectedYear]);
 
   const monthLabelText = months.find(m => m.v === selectedMonth)?.l || '';
 
@@ -328,6 +398,44 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
     );
   }, [filteredGroupedLogsByDate, sortOrder]);
 
+  const visibleLogsCount = useMemo(() => {
+    return sortedDateKeys.reduce((acc, k) => acc + (filteredGroupedLogsByDate[k]?.length || 0), 0);
+  }, [sortedDateKeys, filteredGroupedLogsByDate]);
+
+  // Selected Month Single-Line Summary for Variance Projection Bottom Table
+  const selectedMonthSummary = useMemo(() => {
+    const achievedGoals = goals.filter(
+      g => g.achievedAt && g.achievedAt.startsWith(`${selectedYear}-${selectedMonth}`)
+    );
+    const activeDays = Object.keys(groupedLogsByDate).length;
+    const net = totalCreditAmt - totalDebitAmt;
+    return {
+      monthLabel: `${monthLabelText} ${selectedYear}`,
+      activeDays,
+      totalDays: daysInMonthCount,
+      logsCount: currentMonthEntries.length,
+      points: userMonthPoints,
+      pct: monthProgressPct,
+      achievedGoals,
+      debit: totalDebitAmt,
+      credit: totalCreditAmt,
+      net,
+      currency: getCurrencySymbol(getAggregateCurrencyDisplay(currentMonthEntries)),
+    };
+  }, [
+    goals,
+    selectedYear,
+    selectedMonth,
+    monthLabelText,
+    groupedLogsByDate,
+    daysInMonthCount,
+    currentMonthEntries,
+    userMonthPoints,
+    monthProgressPct,
+    totalDebitAmt,
+    totalCreditAmt,
+  ]);
+
   const hasAttachmentsInReport = useMemo(() => currentMonthEntries.some(e => !!e.attachment), [currentMonthEntries]);
   const hasTransactionsInReport = useMemo(
     () => currentMonthEntries.some(e => (e.debit || 0) > 0 || (e.credit || 0) > 0),
@@ -443,71 +551,103 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
     return data;
   };
 
-  const handlePrintReport = async () => {
-    const cleanName = userName.replace(/[^a-z0-9]/gi, '_');
-    const fileName = `SoloDiary-${cleanName}-${selectedMonth}${selectedYear}`;
-
-    // Android APK: Generate PDF, save to filesystem, open with system viewer
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-          import('html2canvas'),
-          import('jspdf'),
-        ]);
-
-        const element = document.getElementById('printable-report');
-        if (!element) {
-          alert('Report element not found');
-          return;
-        }
-
-        const canvas = await html2canvas(element, {
-          scale: 2,
-          logging: false,
-          useCORS: true,
-          allowTaint: false,
-          backgroundColor: '#ffffff',
-          windowWidth: element.scrollWidth,
-          windowHeight: element.scrollHeight,
-        });
-
-        const imgData = canvas.toDataURL('image/JPEG', 0.95);
-        const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-        pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
-
-        const pdfBlob = pdf.output('blob');
-        const base64Data = await blobToBase64(pdfBlob);
-
-        const savedFile = await Filesystem.writeFile({
-          path: `${fileName}.pdf`,
-          data: base64Data as string,
-          directory: Directory.Documents,
-        });
-
-        await FileOpener.openFile({
-          path: savedFile.uri,
-          mimeType: 'application/pdf',
-        });
-      } catch (error) {
-        console.error('Android PDF generation failed:', error);
-        alert('PDF generation failed. Please try again.');
-      }
-      return;
+  const ensureMonthlyReportVisible = async () => {
+    const needsTempMount = !isDesktop && !isPreviewOpen;
+    if (needsTempMount) {
+      setTempExportMount(true);
+      await new Promise(resolve => setTimeout(resolve, 160));
     }
+    return needsTempMount;
+  };
 
-    // Web: Use browser print with title hack for PDF filename
+  const handlePrintReport = async () => {
+    if (exportBusy) return;
+    setExportBusy('pdf');
+    let didTempMount = false;
     try {
-      const originalTitle = document.title;
-      document.title = fileName;
-      window.print();
-      setTimeout(() => {
-        document.title = originalTitle;
-      }, 1000);
-    } catch (error) {
-      console.error('Print failed:', error);
-      window.print();
+      didTempMount = await ensureMonthlyReportVisible();
+      const cleanName = userName.replace(/[^a-z0-9]/gi, '_');
+      const fileName = `SoloDiary-${cleanName}-${selectedMonth}${selectedYear}`;
+
+      // Android APK: Generate PDF, save to filesystem, open with system viewer
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+            import('html2canvas'),
+            import('jspdf'),
+          ]);
+
+          const element = document.getElementById('printable-report');
+          if (!element) {
+            alert('Report element not found');
+            return;
+          }
+
+          const canvas = await html2canvas(element, {
+            scale: 2,
+            logging: false,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: '#ffffff',
+            windowWidth: element.scrollWidth,
+            windowHeight: element.scrollHeight,
+          });
+
+          const imgData = canvas.toDataURL('image/JPEG', 0.95);
+          const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
+          const pdfWidth = pdf.internal.pageSize.getWidth();
+          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+          pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+
+          const pdfBlob = pdf.output('blob');
+          const base64Data = await blobToBase64(pdfBlob);
+
+          const savedFile = await Filesystem.writeFile({
+            path: `${fileName}.pdf`,
+            data: base64Data as string,
+            directory: Directory.Documents,
+          });
+
+          await FileOpener.openFile({
+            path: savedFile.uri,
+            mimeType: 'application/pdf',
+          });
+        } catch (error) {
+          console.error('Android PDF generation failed:', error);
+          alert('PDF generation failed. Please try again.');
+        }
+        return;
+      }
+
+      // Web: Use browser print with title hack for PDF filename
+      try {
+        const originalTitle = document.title;
+        document.title = fileName;
+        if (didTempMount) {
+          await new Promise<void>(resolve => {
+            let settled = false;
+            const cleanup = () => {
+              if (settled) return;
+              settled = true;
+              resolve();
+            };
+            window.addEventListener('afterprint', cleanup, { once: true });
+            window.print();
+            setTimeout(cleanup, 2500);
+          });
+        } else {
+          window.print();
+        }
+        setTimeout(() => {
+          document.title = originalTitle;
+        }, 1000);
+      } catch (error) {
+        console.error('Print failed:', error);
+        window.print();
+      }
+    } finally {
+      if (didTempMount) setTempExportMount(false);
+      setExportBusy(null);
     }
   };
 
@@ -566,21 +706,23 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   void _generateMobilePDF;
 
   const handleImageReport = async () => {
-    const element = document.getElementById('printable-report');
-    if (!element) {
-      alert('Report element not found');
-      return;
-    }
-
-    console.log('Generating report...');
-
+    if (exportBusy) return;
+    setExportBusy('png');
+    let didTempMount = false;
     try {
+      didTempMount = await ensureMonthlyReportVisible();
+      const element = document.getElementById('printable-report');
+      if (!element) {
+        alert('Report element not found');
+        return;
+      }
+
       const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(element, {
         useCORS: true,
         logging: false,
         scale: 3, // Increased to 3 for extra sharp text on mobile
-        backgroundColor: document.documentElement.classList.contains('dark') ? '#0f172a' : '#ffffff',
+        backgroundColor: '#ffffff',
       });
 
       const fileName = `SoloDiary-${userName || 'User'}-${selectedMonth}${selectedYear}.png`;
@@ -627,52 +769,66 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       }
 
       // Web/PC: Use blob sharing or fallback download
-      canvas.toBlob(
-        async blob => {
-          if (!blob) {
-            console.error('Canvas to Blob conversion failed');
-            return;
-          }
-
-          const file = new File([blob], fileName, { type: 'image/png' });
-
-          if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await new Promise<void>(resolve => {
+        canvas.toBlob(
+          async blob => {
             try {
-              await navigator.share({
-                files: [file],
-                title: 'SoloDiary Report',
-                text: `Check out my report for ${selectedMonth} ${selectedYear}`,
-              });
-            } catch (shareError: any) {
-              if (shareError.name !== 'AbortError') {
+              if (!blob) {
+                console.error('Canvas to Blob conversion failed');
+                return;
+              }
+
+              const file = new File([blob], fileName, { type: 'image/png' });
+
+              if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                  await navigator.share({
+                    files: [file],
+                    title: 'SoloDiary Report',
+                    text: `Check out my report for ${selectedMonth} ${selectedYear}`,
+                  });
+                } catch (shareError: any) {
+                  if (shareError.name !== 'AbortError') {
+                    downloadFallback(canvas, fileName);
+                  }
+                }
+              } else {
                 downloadFallback(canvas, fileName);
               }
+            } finally {
+              resolve();
             }
-          } else {
-            downloadFallback(canvas, fileName);
-          }
-        },
-        'image/png',
-        1.0
-      );
+          },
+          'image/png',
+          1.0
+        );
+      });
     } catch (err) {
       console.error('Screenshot generation failed:', err);
       alert('Failed to generate image. Please try again.');
+    } finally {
+      if (didTempMount) setTempExportMount(false);
+      setExportBusy(null);
     }
   };
 
   const handleWebReport = async () => {
+    if (exportBusy) return;
+    setExportBusy('html');
+    let didTempMount = false;
     const previousSearch = searchQuery;
-    if (previousSearch) {
-      setSearchQuery('');
-      await new Promise(resolve => setTimeout(resolve, 80));
-    }
+    try {
+      didTempMount = await ensureMonthlyReportVisible();
+      if (previousSearch) {
+        setSearchQuery('');
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
 
-    const element = document.getElementById('printable-report');
-    if (!element) {
-      if (previousSearch) setSearchQuery(previousSearch);
-      return;
-    }
+      const element = document.getElementById('printable-report');
+      if (!element) {
+        if (previousSearch) setSearchQuery(previousSearch);
+        return;
+      }
 
     // Clear search input value attribute for clean initial state in exported HTML
     const searchInputEl = element.querySelector('#search-description-input') as HTMLInputElement | null;
@@ -808,7 +964,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
         .log-row.highlighted { background: #fffbeb !important; border-left-color: #f59e0b !important; }
         .goal-row { cursor: pointer; transition: all 0.2s ease; }
         .goal-row:hover { background: #f8fafc; }
-        .goal-row.active { background: #fffbeb !important; }
+        .goal-row.active { border: 2px solid #f59e0b !important; background: #fffbeb !important; transform: translateY(-2px); }
         .code-badge { font-size: 7px; font-weight: 900; color: #2563eb; background: #eff6ff; padding: 2px 6px; border-radius: 4px; border: 1px solid #dbeafe; text-transform: uppercase; }
         [data-finance-toggle] { cursor: pointer; transition: all 0.3s ease; }
         [data-finance-toggle]:hover { transform: scale(1.02); }
@@ -1004,11 +1160,13 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
           var toggleBar = document.getElementById('toggle-progress-bar-input');
           var sortBtn = document.getElementById('toggle-sort-order-btn');
           var ledgerTbody = document.getElementById('chronological-ledger-tbody');
+          var countLabel = document.getElementById('ledger-visible-count');
           var currentSortOrder = sortBtn ? (sortBtn.getAttribute('data-sort-order') || 'asc') : 'asc';
 
           function updateLedgerVisibility() {
             var query = searchInput ? searchInput.value.toLowerCase().trim() : '';
             var isProgressEnabled = toggleBar ? toggleBar.checked : true;
+            var visibleRowsTotal = 0;
 
             var headers = document.querySelectorAll('tr[id^="ledger-date-"]');
             headers.forEach(function(header) {
@@ -1035,6 +1193,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
                   next.style.display = isRowMatch ? '' : 'none';
                   if (isRowMatch) {
                     hasVisibleLogs = true;
+                    visibleRowsTotal += 1;
                   }
                 }
                 next = next.nextElementSibling;
@@ -1057,6 +1216,10 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
                 }
               }
             });
+
+            if (countLabel) {
+              countLabel.textContent = '(' + visibleRowsTotal + ' LOGS)';
+            }
           }
 
           function applyChronologicalSort(order) {
@@ -1206,6 +1369,47 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             if (obj) obj.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
         };
+
+        // Cursor Hover Goals Tooltip for Variance Points & Bottom Table Rows
+        (function() {
+          var tipEl = document.createElement('div');
+          tipEl.id = 'sd-goals-hover-tooltip';
+          tipEl.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;display:none;background:rgba(2,6,23,0.95);color:#fff;border:1px solid rgba(16,185,129,0.45);border-radius:10px;padding:8px 12px;font-size:10px;box-shadow:0 16px 32px rgba(0,0,0,0.35);max-width:260px;';
+          document.body.appendChild(tipEl);
+
+          document.addEventListener('mouseover', function(e) {
+            var target = e.target.closest('[data-goals-tooltip]');
+            if (!target) return;
+            var raw = target.getAttribute('data-goals-tooltip');
+            if (!raw) return;
+            var title = target.getAttribute('data-day-label') || target.getAttribute('data-fulldate') || 'Goals';
+            var pts = target.getAttribute('data-points');
+            var items = raw.split(' || ').filter(Boolean);
+            if (!items.length) return;
+            tipEl.innerHTML =
+              '<div style="display:flex;justify-content:space-between;gap:8px;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid #1e293b;">' +
+              '<span style="color:#34d399;font-weight:700;text-transform:uppercase;">' + title + '</span>' +
+              (pts ? '<span style="color:#cbd5e1;font-weight:700;">' + pts + ' pts</span>' : '') +
+              '</div>' +
+              items.map(function(txt) {
+                return '<div style="margin:2px 0;font-weight:600;color:#f8fafc;"><span style="color:#34d399;margin-right:4px;">★</span>' + txt + '</div>';
+              }).join('');
+            tipEl.style.display = 'block';
+          });
+
+          document.addEventListener('mousemove', function(e) {
+            if (tipEl.style.display !== 'block') return;
+            tipEl.style.left = Math.min(e.clientX + 14, window.innerWidth - 270) + 'px';
+            tipEl.style.top = Math.max(e.clientY - 14, 12) + 'px';
+          });
+
+          document.addEventListener('mouseout', function(e) {
+            var target = e.target.closest('[data-goals-tooltip]');
+            if (target && (!e.relatedTarget || !target.contains(e.relatedTarget))) {
+              tipEl.style.display = 'none';
+            }
+          });
+        })();
       </script>
     </body>
     </html>
@@ -1268,6 +1472,10 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       console.error('HTML Export failed:', err);
       htmlDownloadFallback(htmlContent, fileName);
     }
+    } finally {
+      if (didTempMount) setTempExportMount(false);
+      setExportBusy(null);
+    }
   };
 
   const closeDesktop = useCallback(() => {
@@ -1285,14 +1493,16 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
     if (isDesktop) {
       document.body.style.overflow = 'hidden';
       document.body.dataset.disableSwipeNav = 'true';
-    } else {
+    } else if (!document.getElementById('annual-report-wrapper')?.classList.contains('desktop-view-active')) {
       document.body.style.overflow = '';
       delete document.body.dataset.disableSwipeNav;
     }
     return () => {
-      onFullscreenChange?.(false);
-      document.body.style.overflow = '';
-      delete document.body.dataset.disableSwipeNav;
+      if (isDesktop) {
+        onFullscreenChange?.(false);
+        document.body.style.overflow = '';
+        delete document.body.dataset.disableSwipeNav;
+      }
     };
   }, [isDesktop, onFullscreenChange]);
 
@@ -1342,145 +1552,200 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   const netAmount = totalCreditAmt - totalDebitAmt;
   const isNegative = netAmount < 0;
 
+  const handleCardPreviewClick = () => {
+    onActivateReport?.();
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      onDesktopChange(true);
+    } else if (onPreviewToggle) {
+      onPreviewToggle();
+    } else {
+      onDesktopChange(true);
+    }
+  };
+
   return (
     <>
-      {!isDesktop && (
-        <>
-          {/* Report Control Section */}
-          <div className="max-w-[850px] mx-auto bg-white dark:bg-slate-900 p-3 md:p-4 rounded-2xl border border-gray-200/60 dark:border-slate-700/50 shadow-xl shadow-gray-200/20 dark:shadow-none no-print">
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-              {/* Left Side: Branding */}
-              <div className="flex items-center gap-3 w-full md:w-auto">
-                <div className="relative group">
-                  <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl blur opacity-25 group-hover:opacity-50 transition duration-1000"></div>
-                  <div className="relative p-2.5 bg-blue-600 rounded-xl text-white shadow-md">
-                    <FileText size={24} strokeWidth={2.5} />
-                  </div>
+      {!isDesktop && !hideControls && (
+        <div
+          onClick={handleCardPreviewClick}
+          role="button"
+          tabIndex={0}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleCardPreviewClick();
+            }
+          }}
+          className={`group relative col-span-1 order-3 w-full rounded-2xl overflow-hidden cursor-pointer select-none transition-all duration-200 active:scale-[0.985] border shadow-lg no-print flex flex-col justify-between p-2.5 sm:p-4 min-h-[210px] sm:min-h-[250px] ${
+            isPreviewOpen && isActiveReport
+              ? 'border-blue-500 ring-2 ring-blue-500/35'
+              : 'border-slate-200 dark:border-slate-700 hover:border-blue-400/70'
+          }`}
+        >
+          {/* Backdrop Image */}
+          <img
+            src={BGSDReport}
+            alt="Monthly Report Background"
+            className="absolute inset-0 w-full h-full object-cover blur-[4px] scale-105 block pointer-events-none"
+          />
+
+          {/* Contrast Scrim */}
+          <div className="absolute inset-0 bg-slate-900/55 dark:bg-slate-950/65 backdrop-blur-[1px] pointer-events-none" />
+
+          {/* Shimmer sweep */}
+          <div className="absolute inset-0 -translate-x-full group-hover:animate-[shimmer_2.5s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
+
+          {/* Subtle Watermark */}
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden">
+            <span className="text-[48px] sm:text-[78px] font-black text-white/10 tracking-[-0.04em] rotate-[-18deg] leading-none">
+              MONTHLY
+            </span>
+          </div>
+
+          {/* Top Row: Identity + Month/Year Selection right on the image */}
+          <div className="relative z-10 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                <div className="p-1.5 sm:p-2 bg-blue-600 rounded-xl text-white shadow-md shrink-0">
+                  <FileText size={16} className="sm:w-5 sm:h-5" strokeWidth={2.5} />
                 </div>
-                <div className="flex flex-col">
-                  <h2 className="text-[15px] md:text-lg font-black leading-tight uppercase tracking-tight text-slate-800 dark:text-slate-100">
-                    Report Audit
+                <div className="min-w-0">
+                  <h2 className="text-xs sm:text-base font-black uppercase tracking-tight text-white leading-tight truncate">
+                    Monthly Report
                   </h2>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 bg-green-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(250,204,21,0.5)]"></span>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Generate PDF Transcripts</p>
-                  </div>
+                  <p className="text-[8px] sm:text-[10px] font-semibold text-blue-200/90 uppercase tracking-wider truncate">
+                    PDF · HTML · PNG
+                  </p>
                 </div>
               </div>
 
-              {/* Right Side: Controls Wrapper */}
-              <div className="flex flex-row flex-nowrap items-center justify-center gap-2 md:gap-4 w-full md:w-auto">
-                {/* Selection Group: With subtle background tray */}
-                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/50 p-1 rounded-xl border border-slate-100 dark:border-slate-800">
-                  <select
-                    value={selectedMonth}
-                    onChange={e => setSelectedMonth(e.target.value)}
-                    className="bg-transparent pl-2 pr-1 py-1.5 text-slate-700 dark:text-slate-200 font-bold outline-none text-[11px] cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                  >
-                    {months.map(m => (
-                      <option key={m.v} value={m.v} className="dark:bg-slate-900">
-                        {m.l}
-                      </option>
-                    ))}
-                  </select>
+              {isPreviewOpen && isActiveReport && (
+                <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-blue-500 text-white shrink-0">
+                  Open
+                </span>
+              )}
+            </div>
 
-                  <div className="h-4 w-[1px] bg-slate-200 dark:bg-slate-700"></div>
+            {/* Selection Pickers integrated directly on card */}
+            <div
+              onClick={e => e.stopPropagation()}
+              className="flex items-center justify-between gap-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-1.5 sm:px-2.5 py-1 rounded-xl border border-white/40 dark:border-slate-700 shadow-sm"
+            >
+              <select
+                value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value)}
+                aria-label="Select Report Month"
+                className="bg-transparent text-slate-800 dark:text-slate-100 font-bold outline-none text-[10px] sm:text-xs cursor-pointer min-w-0 flex-1 truncate"
+              >
+                {months.map(m => (
+                  <option key={m.v} value={m.v} className="dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {m.l}{monthsWithDataInSelectedYear.has(m.v) ? ' •' : ''}
+                  </option>
+                ))}
+              </select>
 
-                  <select
-                    value={selectedYear}
-                    onChange={e => setSelectedYear(e.target.value)}
-                    className="bg-transparent pl-1 pr-2 py-1.5 text-slate-700 dark:text-slate-200 font-bold outline-none text-[11px] cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                  >
-                    {yearsList.map(y => (
-                      <option key={y} value={y.toString()} className="dark:bg-slate-900">
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="h-3.5 w-[1px] bg-slate-300 dark:bg-slate-700 shrink-0" />
 
-                {/* Button Group */}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handlePrintReport}
-                    className="group flex items-center justify-center gap-2 bg-blue-600 text-white p-2.5 md:px-4 md:py-2 rounded-xl font-bold shadow-lg shadow-blue-500/10 hover:bg-blue-700 hover:-translate-y-0.5 transition-all active:scale-95 text-[10px] uppercase tracking-tighter"
-                  >
-                    <Printer size={16} className="group-hover:rotate-12 transition-transform" />
-                    <span className="hidden md:inline">PDF Report</span>
-                  </button>
-
-                  <button
-                    onClick={handleWebReport}
-                    className="group flex items-center justify-center gap-2 bg-green-600 text-white p-2.5 md:px-4 md:py-2 rounded-xl font-bold border border-slate-200 dark:border-slate-700 shadow-sm hover:bg-green-700 hover:-translate-y-0.5 transition-all active:scale-95 text-[10px] uppercase tracking-tighter"
-                  >
-                    <FileCode2 size={16} className="group-hover:rotate-12 transition-transform" />
-                    <span className="hidden md:inline">HTML</span>
-                  </button>
-
-                  <button
-                    onClick={handleImageReport}
-                    className="group flex items-center justify-center gap-2 bg-pink-600 text-white p-2.5 md:px-4 md:py-2 rounded-xl font-bold shadow-lg shadow-pink-500/10 hover:bg-pink-700 hover:-translate-y-0.5 transition-all active:scale-95 text-[10px] uppercase tracking-tighter"
-                  >
-                    <ImageDown size={16} className="group-hover:rotate-12 transition-transform" />
-                    <span className="hidden md:inline">PNG</span>
-                  </button>
-                </div>
-              </div>
+              <select
+                value={selectedYear}
+                onChange={e => setSelectedYear(e.target.value)}
+                aria-label="Select Report Year"
+                className="bg-transparent text-slate-800 dark:text-slate-100 font-bold outline-none text-[10px] sm:text-xs cursor-pointer pl-1 shrink-0"
+              >
+                {yearsList.map(y => (
+                  <option key={y} value={y.toString()} className="dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {y}{yearsWithData.has(y) ? ' •' : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Android Web View Report */}
-          <div className="lg:hidden max-w-[850px] mx-auto no-print">
+          {/* Center Interactive Preview Prompt */}
+          <div className="relative z-10 flex flex-col items-center justify-center py-2.5 sm:py-3 text-center">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-xl shadow-blue-600/30 group-hover:scale-105 transition-transform mb-1.5">
+              {isPreviewOpen && isActiveReport ? (
+                <EyeOff size={20} className="text-white sm:w-6 sm:h-6" />
+              ) : (
+                <FileChartColumn size={20} className="text-white sm:w-6 sm:h-6" />
+              )}
+            </div>
+            <p className="text-[11px] sm:text-sm font-black text-white uppercase tracking-tight leading-tight">
+              {isPreviewOpen && isActiveReport ? 'Hide Preview' : 'Preview Report'}
+            </p>
+            <p className="text-[8px] sm:text-[10px] text-slate-200 font-bold uppercase tracking-widest mt-0.5">
+              {monthLabelText.slice(0, 3)} {selectedYear} · Tap to View
+            </p>
+          </div>
+
+          {/* Bottom Export Buttons directly on card */}
+          <div
+            onClick={e => e.stopPropagation()}
+            className="relative z-10 grid grid-cols-3 gap-1 sm:gap-2"
+          >
             <button
-              onClick={() => onDesktopChange(true)}
-              className="group relative w-full overflow-hidden rounded-xl active:scale-[0.98] transition-all duration-200 border border-slate-200 dark:border-slate-700"
+              type="button"
+              disabled={!!exportBusy}
+              onClick={handlePrintReport}
+              className="flex items-center justify-center gap-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
             >
-              {/* 1. The Driving Image */}
-              <img
-                src={BGSDReport}
-                alt=""
-                className="w-full h-auto object-cover blur-[4px] scale-105 block"
-              />
+              {exportBusy === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} className="sm:w-3.5 sm:h-3.5" />}
+              <span>PDF</span>
+            </button>
 
-              {/* 2. Tint Overlay */}
-              <div className="absolute inset-0 bg-slate-50/40 dark:bg-slate-900/40" />
+            <button
+              type="button"
+              disabled={!!exportBusy}
+              onClick={handleWebReport}
+              className="flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+            >
+              {exportBusy === 'html' ? <Loader2 size={12} className="animate-spin" /> : <FileCode2 size={12} className="sm:w-3.5 sm:h-3.5" />}
+              <span>HTML</span>
+            </button>
 
-              {/* 3. Shimmer sweep */}
-              <div className="absolute inset-0 -translate-x-full animate-[shimmer_3s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
-
-              {/* 4. Large "REPORT" Watermark */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
-                <span className="text-[120px] font-semibold text-black/50 tracking-[-0.04em] rotate-[-20deg] leading-none">
-                  REPORT
-                </span>
-              </div>
-
-              {/* 5. Content overlay */}
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-xl shadow-blue-500/30 group-active:scale-90 transition-transform">
-                  <FileChartColumn size={26} className="text-white" />
-                </div>
-                <p className="text-base font-black text-slate-800 dark:text-white uppercase tracking-tight">
-                  View PDF Report
-                </p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-[0.2em]">
-                  Tap to Explore more
-                </p>
-              </div>
+            <button
+              type="button"
+              disabled={!!exportBusy}
+              onClick={handleImageReport}
+              className="flex items-center justify-center gap-1 bg-pink-600 hover:bg-pink-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+            >
+              {exportBusy === 'png' ? <Loader2 size={12} className="animate-spin" /> : <ImageDown size={12} className="sm:w-3.5 sm:h-3.5" />}
+              <span>PNG</span>
             </button>
           </div>
-        </>
+        </div>
       )}
 
-      <div
-        ref={reportWrapperRef}
-        id="report-wrapper"
-        className={
-          isDesktop
-            ? `desktop-view-active${isClosingDesktop ? ' desktop-view-closing' : ''}`
-            : 'max-w-[850px] mx-auto md:block hidden'
-        }
-      >
+      {isReportMounted && (
+        <div
+          ref={reportWrapperRef}
+          id="report-wrapper"
+          className={
+            isDesktop
+              ? `desktop-view-active${isClosingDesktop ? ' desktop-view-closing' : ''}`
+              : isPreviewOpen
+                ? 'col-span-2 order-5 w-full max-w-[850px] mx-auto block'
+                : 'fixed -left-[12000px] top-0 w-[210mm] pointer-events-none z-[-1]'
+          }
+        >
+          {isPreviewOpen && !isDesktop && (
+            <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 mb-3 shadow-sm no-print">
+              <div className="flex items-center gap-2">
+                <CalendarDays size={16} className="text-blue-600" />
+                <span className="text-xs font-black uppercase tracking-tight text-slate-800 dark:text-white">
+                  Monthly Report Preview · {monthLabelText} {selectedYear}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onPreviewToggle?.()}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
+              >
+                <X size={13} />
+                <span>Close Preview</span>
+              </button>
+            </div>
+          )}
         {/* PRINTABLE TRANSCRIPT AREA */}
         <div
           ref={printableReportRef}
@@ -1790,6 +2055,151 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
                 }}
               />
             </div>
+
+            {/* Selected Month Summary Table (Single Row matching Annual Style) */}
+            <div className="px-3 pt-2">
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-900 text-white">
+                      <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">
+                        Month
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                        Active
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                        Logs
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                        Yield Pts
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                        Efficiency
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                        Goals
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                        Debit
+                      </th>
+                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                        Credit
+                      </th>
+                      <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                        Net Flow
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-[8.5px] tabular-nums">
+                    {(() => {
+                      const hasGoals = selectedMonthSummary.achievedGoals.length > 0;
+                      const goalsTooltipStr = hasGoals
+                        ? selectedMonthSummary.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+                        : '';
+                      return (
+                        <tr
+                          data-points={selectedMonthSummary.points}
+                          data-day-label={selectedMonthSummary.monthLabel}
+                          data-goals-tooltip={goalsTooltipStr}
+                          onClick={() => {
+                            const obj = document.getElementById('strategic-objectives');
+                            if (obj) obj.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          onMouseEnter={e => {
+                            if (!hasGoals) return;
+                            setTableHoverTooltip({
+                              x: e.clientX,
+                              y: e.clientY,
+                              title: selectedMonthSummary.monthLabel,
+                              points: selectedMonthSummary.points,
+                              goals: selectedMonthSummary.achievedGoals,
+                            });
+                          }}
+                          onMouseMove={e => {
+                            if (!hasGoals) return;
+                            setTableHoverTooltip(prev =>
+                              prev
+                                ? { ...prev, x: e.clientX, y: e.clientY }
+                                : {
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                    title: selectedMonthSummary.monthLabel,
+                                    points: selectedMonthSummary.points,
+                                    goals: selectedMonthSummary.achievedGoals,
+                                  }
+                            );
+                          }}
+                          onMouseLeave={() => {
+                            if (hasGoals) setTableHoverTooltip(null);
+                          }}
+                          className="cursor-pointer transition-colors hover:bg-blue-50/50 bg-white"
+                        >
+                          <td className="px-2.5 py-1.5 font-bold text-slate-900">
+                            {selectedMonthSummary.monthLabel}
+                          </td>
+                          <td className="px-2 py-1.5 text-center text-slate-600">
+                            {selectedMonthSummary.activeDays}/{selectedMonthSummary.totalDays}
+                          </td>
+                          <td className="px-2 py-1.5 text-center text-slate-700 font-medium">
+                            {selectedMonthSummary.logsCount}
+                          </td>
+                          <td className="px-2 py-1.5 text-right font-bold text-slate-950">
+                            {selectedMonthSummary.points.toLocaleString()}
+                          </td>
+                          <td className="px-2 py-1.5 text-center">
+                            <span
+                              className={`font-semibold ${
+                                selectedMonthSummary.pct >= 80
+                                  ? 'text-emerald-600'
+                                  : selectedMonthSummary.pct >= 40
+                                    ? 'text-blue-600'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {selectedMonthSummary.pct.toFixed(1)}%
+                            </span>
+                          </td>
+                          <td
+                            className="px-2 py-1.5 text-center font-semibold text-emerald-600"
+                            title={
+                              hasGoals
+                                ? `Goals: ${selectedMonthSummary.achievedGoals.map(g => `${g.name} (+${g.points})`).join(', ')}`
+                                : undefined
+                            }
+                          >
+                            {hasGoals ? `${selectedMonthSummary.achievedGoals.length} ★` : '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-red-600">
+                            {selectedMonthSummary.debit > 0
+                              ? `-${selectedMonthSummary.currency}${selectedMonthSummary.debit.toLocaleString()}`
+                              : '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-emerald-600">
+                            {selectedMonthSummary.credit > 0
+                              ? `+${selectedMonthSummary.currency}${selectedMonthSummary.credit.toLocaleString()}`
+                              : '—'}
+                          </td>
+                          <td
+                            className={`px-2.5 py-1.5 text-right font-bold ${
+                              selectedMonthSummary.net < 0
+                                ? 'text-red-600'
+                                : selectedMonthSummary.net > 0
+                                  ? 'text-emerald-600'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {selectedMonthSummary.debit > 0 || selectedMonthSummary.credit > 0
+                              ? `${selectedMonthSummary.net < 0 ? '-' : '+'}${selectedMonthSummary.currency}${Math.abs(selectedMonthSummary.net).toLocaleString()}`
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
 
           {/* Progression Frequency Index */}
@@ -1948,7 +2358,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             </div>
           </div>
 
-          {/* Goal Ledger Module */}
+          {/* Goal Ledger Module - Objective Matrix Grid */}
           <div className="mb-8 print-section">
             <h3
               id="strategic-objectives"
@@ -1956,94 +2366,75 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             >
               <Target size={16} className="text-green-600" />
               Strategic Objectives
+              <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                ({reportGoals.filter(g => !!g.achievedAt).length}/{reportGoals.length} ACHIEVED)
+              </span>
             </h3>
-            <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-950 text-white border-b border-slate-950">
-                    <th className="px-3 py-2 text-[7px] font-semibold uppercase tracking-widest text-center w-10">
-                      Result
-                    </th>
-                    <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest">ID</th>
-                    <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest">Goals List</th>
-                    <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-center">Value</th>
-                    <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[...reportGoals]
-                    .sort((a, b) => (a.achievedAt ? 1 : -1))
-                    .map(g => (
-                      <tr
-                        key={g.id}
-                        data-code={g.code}
-                        onClick={() => {
-                          setHighlightedCode(highlightedCode === g.code ? null : g.code);
-                          setFinanceHighlight(null);
-                          setTimeout(() => {
-                            const row = document.querySelector(`tr.log-row[data-code="${g.code}"]`);
-                            if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          }, 50);
-                        }}
-                        className={`goal-row cursor-pointer transition-all duration-200 ${
-                          highlightedCode === g.code || isGoalFinanceHighlighted(g)
-                            ? 'ring-1 ring-inset ring-amber-200 bg-amber-50'
-                            : g.achievedAt
-                              ? 'bg-emerald-50/20'
-                              : 'bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <td className="px-3 py-2 text-center">
-                          {g.achievedAt ? (
-                            <span className="inline-flex items-center justify-center text-emerald-600">
-                              <CheckCircle2 size={12} />
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center justify-center text-red-500">
-                              <Clock size={12} />
-                            </span>
-                          )}
-                        </td>
-
-                        <td className={`px-4 py-1 font-semibold text-[9px] ${g.achievedAt ? 'text-emerald-600' : 'text-red-500'}`}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[...reportGoals]
+                .sort((a, b) => (a.achievedAt ? -1 : 1))
+                .map(g => {
+                  const isAchieved = !!g.achievedAt;
+                  const isActive = highlightedCode === g.code || isGoalFinanceHighlighted(g);
+                  return (
+                    <div
+                      key={g.id}
+                      data-code={g.code}
+                      onClick={() => {
+                        setHighlightedCode(highlightedCode === g.code ? null : g.code);
+                        setFinanceHighlight(null);
+                        setTimeout(() => {
+                          const row = document.querySelector(`tr.log-row[data-code="${g.code}"]`);
+                          if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 50);
+                      }}
+                      className={`goal-row relative p-2.5 border rounded-xl flex flex-col justify-between min-h-[78px] shadow-sm transition-all cursor-pointer break-inside-avoid ${
+                        isActive
+                          ? 'ring-2 ring-amber-400 border-amber-400 bg-amber-50'
+                          : isAchieved
+                            ? 'border-emerald-300/90 bg-gradient-to-br from-emerald-50/60 to-white hover:border-emerald-500'
+                            : 'border-slate-200 bg-white hover:border-rose-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span
+                          className={`text-[7px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                            isActive
+                              ? 'bg-amber-500 text-white border-amber-600'
+                              : isAchieved
+                                ? 'text-emerald-700 bg-emerald-100/70 border-emerald-200'
+                                : 'text-rose-600 bg-rose-50 border-rose-200'
+                          }`}
+                        >
                           {g.code}
-                        </td>
+                        </span>
+                        <span className="text-[10px] font-black text-slate-950 tabular-nums">+{g.points}</span>
+                      </div>
 
-                        <td className="px-4 py-1 font-medium text-[9px] text-slate-950">{g.name}</td>
-                        <td className="px-4 py-1 font-semibold text-[9px] text-slate-950 text-center">+{g.points}</td>
+                      <p className="text-[10px] font-bold text-slate-950 leading-snug line-clamp-2 mb-1.5 uppercase tracking-tight">
+                        {g.name}
+                      </p>
 
-                        <td className="px-4 py-1 text-right">
-                          {g.achievedAt ? (
-                            <div className="inline-flex flex-col items-end leading-none">
-                              <span className="text-emerald-700 font-semibold text-[7px] tracking-widest px-2 py-1 rounded bg-emerald-100 border border-emerald-200 uppercase inline-flex items-center gap-1">
-                                <CheckCircle2 size={9} /> {formatDateDDMMYYYY(g.achievedAt)}
-                              </span>
-                              <span className="text-[6px] font-semibold text-transparent mt-0.5 uppercase tracking-widest select-none">
-                                --
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="inline-flex flex-col items-end leading-none">
-                              <span className="text-red-700 font-semibold text-[7px] tracking-widest px-2 py-1 rounded bg-red-100 border border-red-200 uppercase inline-flex items-center gap-1">
-                                <Clock size={9} /> PENDING
-                              </span>
-                              <span className="text-[6px] font-semibold text-transparent mt-0.5 uppercase tracking-widest select-none">
-                                --
-                              </span>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  {reportGoals.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-6 text-center text-[9px] font-medium text-slate-300 italic">
-                        No objectives recorded.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                      <div className="pt-1.5 mt-auto border-t border-slate-100 flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[7px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                            isAchieved ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {isAchieved ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                          {isAchieved ? formatDateDDMMYYYY(g.achievedAt) : 'PENDING'}
+                        </span>
+                        {isAchieved && <Star size={10} className="text-emerald-500 fill-emerald-500 shrink-0" />}
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {reportGoals.length === 0 && (
+                <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm col-span-full p-6 text-center text-[9px] font-medium text-slate-300 italic">
+                  No objectives recorded.
+                </div>
+              )}
             </div>
           </div>
 
@@ -2131,9 +2522,12 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
           {/* Detailed Ledger */}
           <div className="mb-8">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+              <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 whitespace-nowrap">
                 <NotebookText size={16} className="text-pink-600" />
                 Chronological Log Diary
+                <span id="ledger-visible-count" className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                  ({visibleLogsCount} LOGS)
+                </span>
               </h3>
 
               {/* Right side container holding search | filter | progress bar toggle in one line */}
@@ -2558,8 +2952,39 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             &copy; {currentYearNum} • <span className="text-green-300">SoloDiary</span> @{' '}
             <span className="text-blue-300">Raj Prajapati</span>
           </span>
+          </div>
         </div>
-      </div>
+      )}
+
+      {tableHoverTooltip && tableHoverTooltip.goals.length > 0 && (
+        <div
+          className="fixed z-[99999] pointer-events-none bg-slate-950/95 text-white border border-emerald-500/40 rounded-xl shadow-2xl px-3 py-2 min-w-[190px] max-w-[270px] backdrop-blur-md no-print"
+          style={{
+            left: Math.min(tableHoverTooltip.x + 14, (typeof window !== 'undefined' ? window.innerWidth : 1000) - 280),
+            top: Math.max(tableHoverTooltip.y - 14, 12),
+          }}
+        >
+          <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-slate-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+              {tableHoverTooltip.title}
+            </span>
+            <span className="text-[10px] font-mono font-bold text-slate-300 tabular-nums">
+              {tableHoverTooltip.points} pts
+            </span>
+          </div>
+          <div className="space-y-1">
+            {tableHoverTooltip.goals.map((g, idx) => (
+              <div key={g.id || idx} className="flex items-start justify-between gap-2 text-[10px] leading-snug">
+                <span className="text-slate-100 font-semibold">
+                  <span className="text-emerald-400 mr-1">★</span>
+                  {g.name}
+                </span>
+                <span className="text-emerald-400 font-mono font-bold shrink-0">+{g.points}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isDesktop && (
         <button onClick={closeDesktop} className="close-desktop-btn">

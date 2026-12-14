@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { ActivityEntry, Goal } from '../types';
 import {
   ExternalLink,
@@ -25,6 +25,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { FileOpener } from '@capawesome-team/capacitor-file-opener';
 import MonthlyReportGenerator from './MonthlyReportGenerator';
+import AnnuallyReportGenerator from './AnnuallyReportGenerator';
 
 interface StatsViewProps {
   userName: string;
@@ -39,8 +40,16 @@ const StatsView: React.FC<StatsViewProps> = ({ userName, entries, goals, onRefre
   const [showJsonWebView, setShowJsonWebView] = useState(false);
   const [exportData, setExportData] = useState<string>('');
   const [copied, setCopied] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
+  const [activeReport, setActiveReport] = useState<'monthly' | 'annual'>('monthly');
+  const [inlinePreview, setInlinePreview] = useState<'monthly' | 'annual' | null>(null);
+  const [isMonthlyDesktop, setIsMonthlyDesktop] = useState(false);
+  const [isAnnualDesktop, setIsAnnualDesktop] = useState(false);
+  const isAnyDesktop = isMonthlyDesktop || isAnnualDesktop;
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    onFullscreenChange?.(isAnyDesktop);
+  }, [isAnyDesktop, onFullscreenChange]);
 
   // Export Portal Manifest Preview & Action States
   const [isFullCodeVisible, setIsFullCodeVisible] = useState(false);
@@ -780,11 +789,19 @@ const StatsView: React.FC<StatsViewProps> = ({ userName, entries, goals, onRefre
         </div>
       )}
 
-      <div className={isImporting ? 'hidden' : 'space-y-4 animate-in fade-in duration-500 pb-20'}>
-        {!isDesktop && (
+      <div
+        className={
+          isImporting
+            ? 'hidden'
+            : isAnyDesktop
+              ? 'pb-20 animate-in fade-in duration-500'
+              : 'grid grid-cols-2 gap-3 sm:gap-4 max-w-[850px] mx-auto w-full pb-20 animate-in fade-in duration-500'
+        }
+      >
+        {!isAnyDesktop && (
           <>
             {/* SoloDiary Branding Section */}
-            <div className="max-w-[850px] mx-auto bg-white dark:bg-slate-900 p-2 md:p-3 rounded-2xl border border-gray-200/60 dark:border-slate-700/50 shadow-xl shadow-rose-500/5 no-print">
+            <div className="col-span-2 order-1 w-full bg-white dark:bg-slate-900 p-2 md:p-3 rounded-2xl border border-gray-200/60 dark:border-slate-700/50 shadow-xl shadow-rose-500/5 no-print">
               <div className="flex justify-between items-center gap-3">
                 {/* Left Side: Branding */}
                 <div className="flex items-center gap-3">
@@ -831,7 +848,7 @@ const StatsView: React.FC<StatsViewProps> = ({ userName, entries, goals, onRefre
             </div>
 
             {/* Backup Utility Section */}
-            <div className="max-w-[850px] mx-auto bg-white dark:bg-slate-900 p-3 md:p-4 rounded-2xl border border-gray-200/60 dark:border-slate-700 shadow-xl shadow-gray-200/20 dark:shadow-none no-print">
+            <div className="col-span-2 order-2 w-full bg-white dark:bg-slate-900 p-3 md:p-4 rounded-2xl border border-gray-200/60 dark:border-slate-700 shadow-xl shadow-gray-200/20 dark:shadow-none no-print">
               <div className="flex items-center justify-between gap-3">
                 {/* Left Side: Text and Icon */}
                 <div className="flex items-center gap-3">
@@ -874,7 +891,7 @@ const StatsView: React.FC<StatsViewProps> = ({ userName, entries, goals, onRefre
 
             {/* Export Utility Modal */}
             {showExportModal && (
-              <div className="flex justify-center items-center">
+              <div className="col-span-2 order-2 flex justify-center items-center">
                 <div className="bg-white dark:bg-slate-900 w-full max-w-3xl rounded-[2.5rem] shadow-2xl flex flex-col max-h-[85vh] border border-white/20 overflow-hidden">
                   <div className="md:p-8 p-4 pl-6 pr-6 border-b border-gray-100 dark:border-white/10 flex justify-between items-center bg-gray-50/50 dark:bg-slate-800/50 shrink-0">
                     <div>
@@ -1119,9 +1136,33 @@ const StatsView: React.FC<StatsViewProps> = ({ userName, entries, goals, onRefre
           userName={userName}
           entries={entries}
           goals={goals}
-          isDesktop={isDesktop}
-          onDesktopChange={setIsDesktop}
-          onFullscreenChange={onFullscreenChange}
+          isDesktop={isMonthlyDesktop}
+          onDesktopChange={setIsMonthlyDesktop}
+          isPreviewOpen={inlinePreview === 'monthly'}
+          onPreviewToggle={() => {
+            setActiveReport('monthly');
+            setInlinePreview(prev => (prev === 'monthly' ? null : 'monthly'));
+          }}
+          isActiveReport={activeReport === 'monthly'}
+          onActivateReport={() => setActiveReport('monthly')}
+          hideControls={isAnnualDesktop}
+        />
+
+        {/* Extracted Annual Report Generator */}
+        <AnnuallyReportGenerator
+          userName={userName}
+          entries={entries}
+          goals={goals}
+          isDesktop={isAnnualDesktop}
+          onDesktopChange={setIsAnnualDesktop}
+          isPreviewOpen={inlinePreview === 'annual'}
+          onPreviewToggle={() => {
+            setActiveReport('annual');
+            setInlinePreview(prev => (prev === 'annual' ? null : 'annual'));
+          }}
+          isActiveReport={activeReport === 'annual'}
+          onActivateReport={() => setActiveReport('annual')}
+          hideControls={isMonthlyDesktop}
         />
       </div>
     </>
