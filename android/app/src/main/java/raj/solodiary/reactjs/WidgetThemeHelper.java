@@ -304,8 +304,8 @@ public class WidgetThemeHelper {
     }
 
     /**
-     * Decodes a Base64/dataURL cropped photo and renders a crisp center-cropped rounded bitmap
-     * capped for Android Binder RemoteViews safety with transparency-aware contrast scrim.
+     * Decodes a Base64/dataURL cropped photo and renders a clean, sharp, center-cropped rounded bitmap
+     * with NO blur and NO milky scrim wash.
      */
     public static Bitmap renderPhotoBgBitmap(
             Context context,
@@ -315,6 +315,85 @@ public class WidgetThemeHelper {
             int cornerDp,
             int transparency,
             boolean useDarkScrim
+    ) {
+        return renderPhotoBgBitmapInternal(context, dataUrlOrBase64, widthDp, heightDp, cornerDp, useDarkScrim, 480, 180000.0);
+    }
+
+    /**
+     * Renders a crisp high-resolution rounded photo into cache and returns a content URI
+     * granted to home-screen launchers, bypassing Android Binder RemoteViews 1MB bitmap caps.
+     */
+    public static android.net.Uri savePhotoBgToCacheUri(
+            Context context,
+            String dataUrlOrBase64,
+            int appWidgetId,
+            int widthDp,
+            int heightDp,
+            int cornerDp,
+            boolean useDarkScrim
+    ) {
+        if (context == null || dataUrlOrBase64 == null || dataUrlOrBase64.trim().isEmpty()) return null;
+        try {
+            Bitmap highRes = renderPhotoBgBitmapInternal(
+                    context, dataUrlOrBase64, widthDp, heightDp, cornerDp, useDarkScrim, 1080, 950000.0);
+            if (highRes == null) return null;
+
+            java.io.File cacheDir = context.getCacheDir();
+            String prefix = "sd_widget_bg_" + appWidgetId + "_";
+            String keyHash = Integer.toHexString((dataUrlOrBase64.hashCode() * 31) ^ (widthDp * 17 + heightDp) ^ (useDarkScrim ? 1 : 0));
+            java.io.File outFile = new java.io.File(cacheDir, prefix + keyHash + ".png");
+
+            if (!outFile.exists() || outFile.length() == 0) {
+                java.io.File[] existing = cacheDir.listFiles();
+                if (existing != null) {
+                    for (java.io.File f : existing) {
+                        if (f.getName().startsWith(prefix) && !f.getName().equals(outFile.getName())) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile);
+                highRes.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                fos.flush();
+                fos.close();
+            }
+            highRes.recycle();
+
+            String authority = context.getPackageName() + ".fileprovider";
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(context, authority, outFile);
+
+            // Grant read permission to all installed home launchers so RemoteViews can read the crisp image
+            android.content.Intent homeIntent = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+            homeIntent.addCategory(android.content.Intent.CATEGORY_HOME);
+            java.util.List<android.content.pm.ResolveInfo> launchers =
+                    context.getPackageManager().queryIntentActivities(homeIntent, 0);
+            if (launchers != null) {
+                for (android.content.pm.ResolveInfo info : launchers) {
+                    if (info.activityInfo != null && info.activityInfo.packageName != null) {
+                        context.grantUriPermission(
+                                info.activityInfo.packageName,
+                                uri,
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        );
+                    }
+                }
+            }
+            return uri;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Bitmap renderPhotoBgBitmapInternal(
+            Context context,
+            String dataUrlOrBase64,
+            int widthDp,
+            int heightDp,
+            int cornerDp,
+            boolean useDarkBorder,
+            int maxWidthPx,
+            double maxAreaPx
     ) {
         if (dataUrlOrBase64 == null || dataUrlOrBase64.trim().isEmpty()) return null;
         try {
@@ -329,15 +408,15 @@ public class WidgetThemeHelper {
             float density = context.getResources().getDisplayMetrics().density;
             int rawW = Math.max(240, Math.round(widthDp * density));
             int rawH = Math.max(190, Math.round(heightDp * density));
-            float scaleDown = rawW > 480 ? (480f / rawW) : 1f;
+            float scaleDown = rawW > maxWidthPx ? ((float) maxWidthPx / rawW) : 1f;
             int outW = Math.max(220, Math.round(rawW * scaleDown));
             int outH = Math.max(170, Math.round(rawH * scaleDown));
             float radiusPx = cornerDp * density * scaleDown;
             float borderStroke = Math.max(1.2f, 1.0f * density * scaleDown);
 
             double area = (double) outW * (double) outH;
-            if (area > 150000.0) {
-                float areaScale = (float) Math.sqrt(150000.0 / area);
+            if (area > maxAreaPx) {
+                float areaScale = (float) Math.sqrt(maxAreaPx / area);
                 outW = Math.max(160, Math.round(outW * areaScale));
                 outH = Math.max(120, Math.round(outH * areaScale));
                 radiusPx *= areaScale;
@@ -378,28 +457,16 @@ public class WidgetThemeHelper {
             matrix.setScale(scale, scale);
             matrix.postTranslate(dx, dy);
 
+            // Clean, sharp image with no blur and no scrim wash
             Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
             canvas.drawBitmap(src, matrix, imgPaint);
-
-            // Clarity-first subtle scrim scaled inversely with user's transparency slider
-            int clampedT = Math.max(0, Math.min(90, transparency));
-            int baseScrimAlpha = Math.round(((100 - clampedT) / 100f) * 85f);
-            if (baseScrimAlpha > 6) {
-                Paint scrimPaint = new Paint();
-                if (useDarkScrim) {
-                    scrimPaint.setColor(Color.argb(baseScrimAlpha, 10, 15, 30));
-                } else {
-                    scrimPaint.setColor(Color.argb(Math.round(baseScrimAlpha * 0.65f), 248, 250, 252));
-                }
-                canvas.drawRect(clipRect, scrimPaint);
-            }
             canvas.restore();
 
             float half = borderStroke / 2f;
             Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(borderStroke);
-            borderPaint.setColor(useDarkScrim ? Color.argb(95, 255, 255, 255) : Color.argb(115, 15, 23, 42));
+            borderPaint.setColor(useDarkBorder ? Color.argb(95, 255, 255, 255) : Color.argb(115, 15, 23, 42));
             canvas.drawRoundRect(new RectF(half, half, outW - half, outH - half), radiusPx, radiusPx, borderPaint);
 
             if (src != output) {

@@ -26,6 +26,11 @@ import {
   Search,
   ChartNetwork,
   ArrowUpDown,
+  ArrowDownRight,
+  ArrowUpRight,
+  FileText,
+  FileX,
+  Globe,
   CalendarRange,
   Flame,
   Trophy,
@@ -225,6 +230,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [focusedMonth, setFocusedMonth] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [cashFilter, setCashFilter] = useState<'all' | 'transactions' | 'debit' | 'credit'>('all');
+  const [descFilter, setDescFilter] = useState<'all' | 'with-desc' | 'no-desc'>('all');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [showTodayProgressBar, setShowTodayProgressBar] = useState<boolean>(true);
   const [highlightedCode, setHighlightedCode] = useState<string | null>(null);
@@ -496,6 +503,34 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     return groups;
   }, [currentYearEntries]);
 
+  const goalKeysSet = useMemo(() => {
+    const set = new Set<string>();
+    goals.forEach(g => {
+      if (g.code && g.achievedAt) {
+        set.add(`${g.code.toUpperCase()}_${g.achievedAt}`);
+      }
+    });
+    return set;
+  }, [goals]);
+
+  const isGoalEntry = useCallback(
+    (entry: ActivityEntry) => {
+      const entryDate = entry.fromDate || entry.toDate;
+      return !!entry.code && !!entryDate && goalKeysSet.has(`${entry.code.toUpperCase()}_${entryDate}`);
+    },
+    [goalKeysSet]
+  );
+
+  const handleCashFilterCycle = () => {
+    setCashFilter(prev =>
+      prev === 'all' ? 'transactions' : prev === 'transactions' ? 'debit' : prev === 'debit' ? 'credit' : 'all'
+    );
+  };
+
+  const handleDescFilterCycle = () => {
+    setDescFilter(prev => (prev === 'all' ? 'with-desc' : prev === 'with-desc' ? 'no-desc' : 'all'));
+  };
+
   const filteredGroupedLogsByDate = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     const result: Record<string, ActivityEntry[]> = {};
@@ -506,11 +541,6 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
         if (parts[1] !== monthFilter) return;
       }
 
-      if (!q) {
-        result[dateStr] = groupedLogsByDate[dateStr];
-        return;
-      }
-
       const dateObj = new Date(dateStr);
       const dateGB = dateObj
         .toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -519,28 +549,40 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       const dateWeekdayShort = dateObj.toLocaleDateString('en-GB', { weekday: 'short' }).toLowerCase();
       const dateMonthLong = dateObj.toLocaleDateString('en-GB', { month: 'long' }).toLowerCase();
       const isDateMatch =
-        dateStr.toLowerCase().includes(q) ||
-        dateGB.includes(q) ||
-        dateWeekday.includes(q) ||
-        dateWeekdayShort.includes(q) ||
-        dateMonthLong.includes(q);
+        !!q &&
+        (dateStr.toLowerCase().includes(q) ||
+          dateGB.includes(q) ||
+          dateWeekday.includes(q) ||
+          dateWeekdayShort.includes(q) ||
+          dateMonthLong.includes(q));
 
-      if (isDateMatch) {
-        result[dateStr] = groupedLogsByDate[dateStr];
-      } else {
-        const matched = groupedLogsByDate[dateStr].filter(
-          e =>
-            e.description?.toLowerCase().includes(q) ||
-            e.name.toLowerCase().includes(q) ||
-            e.code?.toLowerCase().includes(q) ||
-            (e.fromTime && e.fromTime.toLowerCase().includes(q)) ||
-            (e.toTime && e.toTime.toLowerCase().includes(q))
-        );
-        if (matched.length > 0) result[dateStr] = matched;
-      }
+      const matched = groupedLogsByDate[dateStr].filter(e => {
+        const searchPass =
+          !q ||
+          isDateMatch ||
+          e.description?.toLowerCase().includes(q) ||
+          e.name.toLowerCase().includes(q) ||
+          e.code?.toLowerCase().includes(q) ||
+          (e.fromTime && e.fromTime.toLowerCase().includes(q)) ||
+          (e.toTime && e.toTime.toLowerCase().includes(q));
+        if (!searchPass) return false;
+
+        const debitVal = e.debit || 0;
+        const creditVal = e.credit || 0;
+        if (cashFilter === 'transactions' && debitVal <= 0 && creditVal <= 0) return false;
+        if (cashFilter === 'debit' && debitVal <= 0) return false;
+        if (cashFilter === 'credit' && creditVal <= 0) return false;
+
+        const hasDescVal = !!(e.description && e.description.trim().length > 0);
+        if (descFilter === 'with-desc' && !hasDescVal) return false;
+        if (descFilter === 'no-desc' && hasDescVal) return false;
+
+        return true;
+      });
+      if (matched.length > 0) result[dateStr] = matched;
     });
     return result;
-  }, [groupedLogsByDate, searchQuery, monthFilter]);
+  }, [groupedLogsByDate, searchQuery, monthFilter, cashFilter, descFilter]);
 
   const sortedDateKeys = useMemo(() => {
     return Object.keys(filteredGroupedLogsByDate).sort((a, b) =>
@@ -928,6 +970,14 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     if (sortBtnEl) {
       sortBtnEl.setAttribute('data-sort-order', sortOrder);
     }
+    const cashFilterBtnEl = element.querySelector('#annual-toggle-cash-filter-btn') as HTMLButtonElement | null;
+    if (cashFilterBtnEl) {
+      cashFilterBtnEl.setAttribute('data-cash-filter', cashFilter);
+    }
+    const descFilterBtnEl = element.querySelector('#annual-toggle-desc-filter-btn') as HTMLButtonElement | null;
+    if (descFilterBtnEl) {
+      descFilterBtnEl.setAttribute('data-desc-filter', descFilter);
+    }
 
     const toggleInput = element.querySelector('#annual-toggle-progress-bar-input') as HTMLInputElement | null;
     if (toggleInput) {
@@ -1042,7 +1092,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           opacity: 1;
           transform: translateY(0);
           transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
-          overflow: hidden;
+          overflow: visible;
         }
         #annual-printable-report,
         #annual-printable-report * {
@@ -1053,7 +1103,36 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           opacity: 0 !important;
           transform: translateY(-8px) !important;
           pointer-events: none !important;
+          overflow: hidden !important;
         }
+        .qr-hover-link {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+          border-radius: 4px;
+        }
+        .qr-hover-overlay {
+          position: absolute;
+          inset: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(2, 6, 23, 0.72);
+          color: #38bdf8;
+          opacity: 0;
+          transition: opacity 0.15s ease;
+          pointer-events: none;
+        }
+        .qr-hover-link:hover .qr-hover-overlay {
+          opacity: 1 !important;
+        }
+        #annual-toggle-cash-filter-btn[data-cash-filter="transactions"] { background-color: #f59e0b !important; color: #fff !important; border-color: #f59e0b !important; }
+        #annual-toggle-cash-filter-btn[data-cash-filter="debit"] { background-color: #ef4444 !important; color: #fff !important; border-color: #ef4444 !important; }
+        #annual-toggle-cash-filter-btn[data-cash-filter="credit"] { background-color: #10b981 !important; color: #fff !important; border-color: #10b981 !important; }
+        #annual-toggle-desc-filter-btn[data-desc-filter="with-desc"],
+        #annual-toggle-desc-filter-btn[data-desc-filter="no-desc"] { background-color: #db2777 !important; color: #fff !important; border-color: #db2777 !important; }
       </style>
     </head>
     <body>
@@ -1240,14 +1319,44 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           var monthSelect = document.getElementById('annual-month-filter-select');
           var toggleBar = document.getElementById('annual-toggle-progress-bar-input');
           var sortBtn = document.getElementById('annual-toggle-sort-order-btn');
+          var cashBtn = document.getElementById('annual-toggle-cash-filter-btn');
+          var descBtn = document.getElementById('annual-toggle-desc-filter-btn');
           var ledgerTbody = document.getElementById('annual-chronological-ledger-tbody');
           var countLabel = document.getElementById('annual-ledger-visible-count');
           var currentSortOrder = sortBtn ? (sortBtn.getAttribute('data-sort-order') || 'asc') : 'asc';
+          var currentCashFilter = cashBtn ? (cashBtn.getAttribute('data-cash-filter') || 'all') : 'all';
+          var currentDescFilter = descBtn ? (descBtn.getAttribute('data-desc-filter') || 'all') : 'all';
+
+          var CASH_ICONS = {
+            all: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>',
+            transactions: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>',
+            debit: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></svg>',
+            credit: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>'
+          };
+          var DESC_ICONS = {
+            all: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+            'with-desc': '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+            'no-desc': '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/></svg>'
+          };
+
+          function syncFilterButtonsUI() {
+            if (cashBtn) {
+              cashBtn.setAttribute('data-cash-filter', currentCashFilter);
+              cashBtn.title = currentCashFilter === 'all' ? 'Cash Filter: All Logs' : currentCashFilter === 'transactions' ? 'Cash Filter: Cash Only' : currentCashFilter === 'debit' ? 'Cash Filter: Debits Only' : 'Cash Filter: Credits Only';
+              cashBtn.innerHTML = CASH_ICONS[currentCashFilter] || CASH_ICONS.all;
+            }
+            if (descBtn) {
+              descBtn.setAttribute('data-desc-filter', currentDescFilter);
+              descBtn.title = currentDescFilter === 'all' ? 'Description Filter: All Content' : currentDescFilter === 'with-desc' ? 'Description Filter: With Description' : 'Description Filter: No Description';
+              descBtn.innerHTML = DESC_ICONS[currentDescFilter] || DESC_ICONS.all;
+            }
+          }
 
           function updateLedgerVisibility() {
             var query = searchInput ? searchInput.value.toLowerCase().trim() : '';
             var selectedMonthVal = monthSelect ? monthSelect.value : 'ALL';
             var isProgressEnabled = toggleBar ? toggleBar.checked : true;
+            var hasActiveFacet = currentCashFilter !== 'all' || currentDescFilter !== 'all';
             var visibleRowsTotal = 0;
 
             var headers = document.querySelectorAll('tr[id^="annual-ledger-date-"]');
@@ -1274,7 +1383,20 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                 } else if (next.classList.contains('annual-log-row')) {
                   var rowText = next.textContent.toLowerCase();
                   var rowCode = (next.getAttribute('data-code') || '').toLowerCase();
-                  var isRowMatch = monthPass && ((query === '') || isDateMatch || (rowText.indexOf(query) !== -1) || (rowCode.indexOf(query) !== -1));
+                  var rowDebit = parseFloat(next.getAttribute('data-debit') || '0');
+                  var rowCredit = parseFloat(next.getAttribute('data-credit') || '0');
+                  var rowHasDesc = next.getAttribute('data-has-desc') === 'true';
+
+                  var searchMatch = (query === '') || isDateMatch || (rowText.indexOf(query) !== -1) || (rowCode.indexOf(query) !== -1);
+                  var cashMatch = currentCashFilter === 'all' ||
+                    (currentCashFilter === 'transactions' && (rowDebit > 0 || rowCredit > 0)) ||
+                    (currentCashFilter === 'debit' && rowDebit > 0) ||
+                    (currentCashFilter === 'credit' && rowCredit > 0);
+                  var descMatch = currentDescFilter === 'all' ||
+                    (currentDescFilter === 'with-desc' && rowHasDesc) ||
+                    (currentDescFilter === 'no-desc' && !rowHasDesc);
+
+                  var isRowMatch = monthPass && searchMatch && cashMatch && descMatch;
                   next.style.display = isRowMatch ? '' : 'none';
                   if (isRowMatch) {
                     hasVisibleLogs = true;
@@ -1284,7 +1406,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                 next = next.nextElementSibling;
               }
 
-              var isDateVisible = monthPass && ((query === '') || isDateMatch || hasVisibleLogs);
+              var isDateVisible = monthPass && ((!hasActiveFacet && query === '') || hasVisibleLogs || (!hasActiveFacet && isDateMatch));
               header.style.display = isDateVisible ? '' : 'none';
 
               if (dateProgressRow) {
@@ -1398,6 +1520,23 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             });
           }
 
+          if (cashBtn) {
+            cashBtn.addEventListener('click', function() {
+              currentCashFilter = currentCashFilter === 'all' ? 'transactions' : currentCashFilter === 'transactions' ? 'debit' : currentCashFilter === 'debit' ? 'credit' : 'all';
+              syncFilterButtonsUI();
+              updateLedgerVisibility();
+            });
+          }
+
+          if (descBtn) {
+            descBtn.addEventListener('click', function() {
+              currentDescFilter = currentDescFilter === 'all' ? 'with-desc' : currentDescFilter === 'with-desc' ? 'no-desc' : 'all';
+              syncFilterButtonsUI();
+              updateLedgerVisibility();
+            });
+          }
+
+          syncFilterButtonsUI();
           updateLedgerVisibility();
         })();
 
@@ -1438,6 +1577,60 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             var target = e.target.closest('[data-goals-tooltip]');
             if (target && (!e.relatedTarget || !target.contains(e.relatedTarget))) {
               tipEl.style.display = 'none';
+            }
+          });
+        })();
+
+        // Rich Cursor Hover Tooltip for HeatMap & Calendar cells in exported HTML
+        (function() {
+          var richTip = document.createElement('div');
+          richTip.id = 'sd-annual-rich-tooltip';
+          richTip.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;display:none;background:rgba(2,6,23,0.95);color:#fff;border:1px solid rgba(71,85,105,0.8);border-radius:12px;padding:8px 12px;font-size:10px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 18px 36px rgba(0,0,0,0.4);min-width:195px;max-width:275px;';
+          document.body.appendChild(richTip);
+
+          function buildHtml(el) {
+            var label = el.getAttribute('data-day-label') || el.getAttribute('data-date') || '';
+            var pts = parseFloat(el.getAttribute('data-points') || '0');
+            var count = parseInt(el.getAttribute('data-logs-count') || '0', 10);
+            var debit = parseFloat(el.getAttribute('data-debit') || '0');
+            var credit = parseFloat(el.getAttribute('data-credit') || '0');
+            var curr = el.getAttribute('data-currency') || '';
+            var goalsRaw = el.getAttribute('data-goals-tooltip') || '';
+            var goalsArr = goalsRaw ? goalsRaw.split(' || ').filter(Boolean) : [];
+
+            richTip.style.borderColor = goalsArr.length > 0 ? 'rgba(16,185,129,0.5)' : 'rgba(71,85,105,0.8)';
+            var ptsColor = pts > 0 ? '#34d399' : pts < 0 ? '#fb7185' : '#94a3b8';
+            var html = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid #1e293b;">' +
+              '<span style="color:' + (goalsArr.length > 0 ? '#34d399' : '#38bdf8') + ';font-weight:700;text-transform:uppercase;">' + label + '</span>' +
+              '<span style="color:' + ptsColor + ';font-weight:700;font-family:monospace;">' + (pts > 0 ? '+' + pts : pts) + ' pts</span>' +
+              '</div>';
+            html += '<div style="display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#cbd5e1;font-weight:600;">' +
+              '<span>' + (count > 0 ? count + ' Log' + (count !== 1 ? 's' : '') : 'No logs recorded') + '</span>' +
+              ((credit > 0 || debit > 0) ? '<span style="font-family:monospace;">' + (credit > 0 ? '<span style="color:#34d399;margin-right:4px;">+' + credit + curr + '</span>' : '') + (debit > 0 ? '<span style="color:#fb7185;">-' + debit + curr + '</span>' : '') + '</span>' : '') +
+              '</div>';
+            if (goalsArr.length > 0) {
+              html += '<div style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(30,41,59,0.85);">' +
+                goalsArr.map(function(g) { return '<div style="font-weight:600;color:#f8fafc;margin:2px 0;"><span style="color:#34d399;margin-right:4px;">★</span>' + g + '</div>'; }).join('') +
+                '</div>';
+            }
+            return html;
+          }
+
+          document.addEventListener('mouseover', function(e) {
+            var el = e.target.closest('[data-cal-tooltip], [data-heatmap-tooltip]');
+            if (!el) return;
+            richTip.innerHTML = buildHtml(el);
+            richTip.style.display = 'block';
+          });
+          document.addEventListener('mousemove', function(e) {
+            if (richTip.style.display !== 'block') return;
+            richTip.style.left = Math.min(e.clientX + 14, window.innerWidth - 285) + 'px';
+            richTip.style.top = Math.max(Math.min(e.clientY - 14, window.innerHeight - 170), 12) + 'px';
+          });
+          document.addEventListener('mouseout', function(e) {
+            var el = e.target.closest('[data-cal-tooltip], [data-heatmap-tooltip]');
+            if (el && (!e.relatedTarget || !el.contains(e.relatedTarget))) {
+              richTip.style.display = 'none';
             }
           });
         })();
@@ -1957,8 +2150,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                 style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
               >
                 <div className="flex items-center justify-between mb-3">
-                  <CalendarDays size={30} className="text-indigo-500" />
-                  <div>
+                  <CalendarDays size={28} className="text-indigo-500" />
+                  <div className="text-center">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-white">
                       {selectedYear} Month Matrix
                     </h4>
@@ -1966,9 +2159,10 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                       Tap month to jump to diary log
                     </p>
                   </div>
-                  <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 tabular-nums">
-                    {activeMonthsCount} / 12 Active
-                  </span>
+                  <div className="text-[9px] text-center font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 tabular-nums">
+                    <p>{activeMonthsCount} / 12</p> 
+                    <span>Active</span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 flex-1">
@@ -2359,7 +2553,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             </div>
 
             {/* 4B. 12-Month Breakdown Table (Self-contained balanced block for clean pagination) */}
-            <div className="mb-7 print:mb-4 print-section">
+            <div className="mb-7 print:mb-4">
               <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
                 <table className="w-full text-left border-collapse">
                   <thead className="table-header-group">
@@ -2560,9 +2754,19 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                   ({annualGoals.filter(g => !!g.achievedAt).length}/{annualGoals.length} ACHIEVED)
                 </span>
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-4 gap-2.5">
                 {[...annualGoals]
-                  .sort((a, b) => (a.achievedAt ? -1 : 1))
+                  .sort((a, b) => {
+                    const aAch = !!a.achievedAt;
+                    const bAch = !!b.achievedAt;
+                    if (aAch && !bAch) return -1;
+                    if (!aAch && bAch) return 1;
+                    if (aAch && bAch) {
+                      const cmp = String(a.achievedAt).localeCompare(String(b.achievedAt));
+                      if (cmp !== 0) return cmp;
+                    }
+                    return (a.name || '').localeCompare(b.name || '');
+                  })
                   .map(g => {
                     const isAchieved = !!g.achievedAt;
                     const isActive = highlightedCode === g.code || isGoalFinanceHighlighted(g);
@@ -2637,7 +2841,10 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             <div className="mb-7 print:mb-4">
               <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 print:mb-2 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 print-heading-sticky">
                 <BarChart3 size={16} className="text-blue-600" />
-                Annual Participation Matrix ({activitySummary.length} Categories)
+                Annual Participation Matrix 
+                <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                ({activitySummary.length} Categories)
+                </span>
               </h3>
               <div className="grid grid-cols-5 md:grid-cols-5 gap-2">
                 {activitySummary.map(item => {
@@ -2791,6 +2998,64 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                   </div>
 
                   <button
+                    id="annual-toggle-cash-filter-btn"
+                    type="button"
+                    data-cash-filter={cashFilter}
+                    onClick={handleCashFilterCycle}
+                    title={
+                      cashFilter === 'all'
+                        ? 'Cash Filter: All Logs'
+                        : cashFilter === 'transactions'
+                          ? 'Cash Filter: Cash Only'
+                          : cashFilter === 'debit'
+                            ? 'Cash Filter: Debits Only'
+                            : 'Cash Filter: Credits Only'
+                    }
+                    className={`inline-flex items-center justify-center w-7 h-6 rounded-[12px] border transition-all cursor-pointer select-none ${
+                      cashFilter === 'transactions'
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                        : cashFilter === 'debit'
+                          ? 'bg-red-500 text-white border-red-500 shadow-sm'
+                          : cashFilter === 'credit'
+                            ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                            : 'bg-[#f8f9fa] text-slate-700 border-[#cbd5e1] hover:border-amber-500'
+                    }`}
+                  >
+                    {cashFilter === 'all' && <Banknote size={12} className="text-amber-500 shrink-0" />}
+                    {cashFilter === 'transactions' && <Banknote size={12} className="shrink-0" />}
+                    {cashFilter === 'debit' && <ArrowDownRight size={12} className="shrink-0" />}
+                    {cashFilter === 'credit' && <ArrowUpRight size={12} className="shrink-0" />}
+                  </button>
+
+                  <button
+                    id="annual-toggle-desc-filter-btn"
+                    type="button"
+                    data-desc-filter={descFilter}
+                    onClick={handleDescFilterCycle}
+                    title={
+                      descFilter === 'all'
+                        ? 'Description Filter: All Content'
+                        : descFilter === 'with-desc'
+                          ? 'Description Filter: With Description'
+                          : 'Description Filter: No Description'
+                    }
+                    className={`inline-flex items-center justify-center w-7 h-6 rounded-[12px] border transition-all cursor-pointer select-none ${
+                      descFilter !== 'all'
+                        ? 'bg-pink-600 text-white border-pink-600 shadow-sm'
+                        : 'bg-[#f8f9fa] text-slate-700 border-[#cbd5e1] hover:border-pink-500'
+                    }`}
+                  >
+                    {descFilter === 'no-desc' ? (
+                      <FileX size={12} className="shrink-0" />
+                    ) : (
+                      <FileText
+                        size={12}
+                        className={`shrink-0 ${descFilter === 'with-desc' ? 'text-white' : 'text-pink-500'}`}
+                      />
+                    )}
+                  </button>
+
+                  <button
                     id="annual-toggle-sort-order-btn"
                     type="button"
                     data-sort-order={sortOrder}
@@ -2800,7 +3065,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                         ? 'Sorted Jan → Dec (Ascending) • Click to Reverse'
                         : 'Sorted Dec → Jan (Descending) • Click to Reverse'
                     }
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[12px] border text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer select-none ${
+                    className={`inline-flex items-center justify-center w-7 h-6 rounded-[12px] border transition-all cursor-pointer select-none ${
                       sortOrder === 'desc'
                         ? 'bg-pink-600 text-white border-pink-600 shadow-sm'
                         : 'bg-[#f8f9fa] text-slate-700 border-[#cbd5e1] hover:border-pink-400 hover:text-pink-600'
@@ -2955,10 +3220,11 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                                 }
                                 className="px-4 py-2"
                               >
-                                <div className="today-progress-wrapper overflow-hidden">
+                                <div className="today-progress-wrapper">
                                   <TodayProgressBar
                                     entries={entries}
                                     selectedDate={dateStr}
+                                    goals={goals}
                                     variant="stats"
                                     onActivityClick={entryId => {
                                       const target = document.getElementById(`annual-activity-${entryId}`);
@@ -2977,7 +3243,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 
                             {dayLogs.map(({ entry: e, ascIndex }) => {
                               const isHighlighted = highlightedCode === e.code || isEntryFinanceHighlighted(e);
-                              const hasDescription = e.description && e.description.length > 0;
+                              const isGoal = isGoalEntry(e);
+                              const hasDescription = !!(e.description && e.description.trim().length > 0);
                               const hasQR = e.attachment && hasAttachmentsInReport;
                               const hasTransaction = (e.debit! > 0 || e.credit! > 0) && hasTransactionsInReport;
 
@@ -2995,6 +3262,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                                   data-code={e.code}
                                   data-debit={e.debit || 0}
                                   data-credit={e.credit || 0}
+                                  data-has-desc={hasDescription ? 'true' : 'false'}
                                   data-parent-date={dateStr}
                                   data-time={getSortableTime(e)}
                                   data-order-index={ascIndex}
@@ -3020,8 +3288,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                                       className={`text-[7px] font-semibold uppercase px-1.5 py-0.5 rounded border transition-colors ${
                                         isHighlighted
                                           ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
-                                          : e.code === 'goal'
-                                            ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
+                                          : isGoal
+                                            ? 'text-emerald-700 bg-emerald-50 border-emerald-300'
                                             : 'text-blue-600 bg-blue-50 border-blue-100'
                                       }`}
                                     >
@@ -3031,9 +3299,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 
                                   <td colSpan={shouldExpandDesc ? 2 : 1} className="px-4 py-2 text-left">
                                     <p className="text-[10px] font-semibold leading-tight text-slate-950 mb-1 uppercase tracking-tighter flex items-center gap-1 justify-start">
-                                      {goals.some(
-                                        g => g.code === e.code && g.achievedAt === (e.fromDate || e.toDate)
-                                      ) && <Star size={8} className="text-amber-500 fill-amber-500" />}
+                                      {isGoal && <Star size={8} className="text-amber-500 fill-amber-500" />}
                                       {e.name}
                                     </p>
                                     {hasDescription && (
@@ -3056,10 +3322,13 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                                           href={e.attachment}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          title={e.attachment}
-                                          className="inline-block active:opacity-50 transition-opacity"
+                                          title={`Open link: ${e.attachment}`}
+                                          className="qr-hover-link group/qr relative inline-flex items-center justify-center overflow-hidden active:opacity-50 transition-opacity"
                                         >
                                           <QRCodeSVG value={e.attachment} size={qrSize} level="M" />
+                                          <span className="qr-hover-overlay absolute inset-0 bg-slate-950/70 text-sky-400 flex items-center justify-center opacity-0 group-hover/qr:opacity-100 transition-opacity duration-150 pointer-events-none no-print">
+                                            <Globe size={16} />
+                                          </span>
                                         </a>
                                       </div>
                                     </td>
@@ -3139,7 +3408,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                     href="https://solo-diary-khaki.vercel.app/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block active:opacity-50 transition-opacity"
+                    title="Visit SoloDiary website"
+                    className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded overflow-hidden active:opacity-50 transition-opacity"
                   >
                     <QRCodeSVG
                       value="https://solo-diary-khaki.vercel.app/"
@@ -3153,6 +3423,9 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                         excavate: true,
                       }}
                     />
+                    <span className="qr-hover-overlay absolute inset-0 bg-slate-950/70 text-sky-400 flex items-center justify-center opacity-0 group-hover/qr:opacity-100 transition-opacity duration-150 pointer-events-none no-print">
+                      <Globe size={18} />
+                    </span>
                   </a>
                 </div>
                 <div className="flex flex-col items-center">

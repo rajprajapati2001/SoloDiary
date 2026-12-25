@@ -304,14 +304,33 @@ public class SoloDiaryWidgetProvider extends AppWidgetProvider {
             // OFF -> Default Dark/Light Theme background
             boolean renderedCustomBg = false;
             if (customBgEnabled) {
-                Bitmap bgBitmap = hasPhoto
-                        ? WidgetThemeHelper.renderPhotoBgBitmap(context, profileBgImage, minWidthDp, minHeightDp, 16, transparency, useLightForeground)
-                        : WidgetThemeHelper.renderSkyBgBitmap(context, minWidthDp, minHeightDp, liveSky.topColor, liveSky.bottomColor, 16);
-                if (bgBitmap != null) {
-                    views.setInt(R.id.solodiary_widget_root, "setBackgroundResource", 0);
-                    views.setImageViewBitmap(R.id.solodiary_bg_image, bgBitmap);
-                    views.setViewVisibility(R.id.solodiary_bg_image, View.VISIBLE);
-                    renderedCustomBg = true;
+                if (hasPhoto) {
+                    Uri bgUri = WidgetThemeHelper.savePhotoBgToCacheUri(
+                            context, profileBgImage, appWidgetId, minWidthDp, minHeightDp, 16, useLightForeground);
+                    if (bgUri != null) {
+                        views.setInt(R.id.solodiary_widget_root, "setBackgroundResource", 0);
+                        views.setImageViewUri(R.id.solodiary_bg_image, bgUri);
+                        views.setViewVisibility(R.id.solodiary_bg_image, View.VISIBLE);
+                        renderedCustomBg = true;
+                    } else {
+                        Bitmap bgBitmap = WidgetThemeHelper.renderPhotoBgBitmap(
+                                context, profileBgImage, minWidthDp, minHeightDp, 16, transparency, useLightForeground);
+                        if (bgBitmap != null) {
+                            views.setInt(R.id.solodiary_widget_root, "setBackgroundResource", 0);
+                            views.setImageViewBitmap(R.id.solodiary_bg_image, bgBitmap);
+                            views.setViewVisibility(R.id.solodiary_bg_image, View.VISIBLE);
+                            renderedCustomBg = true;
+                        }
+                    }
+                } else {
+                    Bitmap bgBitmap = WidgetThemeHelper.renderSkyBgBitmap(
+                            context, minWidthDp, minHeightDp, liveSky.topColor, liveSky.bottomColor, 16);
+                    if (bgBitmap != null) {
+                        views.setInt(R.id.solodiary_widget_root, "setBackgroundResource", 0);
+                        views.setImageViewBitmap(R.id.solodiary_bg_image, bgBitmap);
+                        views.setViewVisibility(R.id.solodiary_bg_image, View.VISIBLE);
+                        renderedCustomBg = true;
+                    }
                 }
             }
             if (renderedCustomBg && !hasPhoto) {
@@ -340,8 +359,10 @@ public class SoloDiaryWidgetProvider extends AppWidgetProvider {
             views.setTextColor(R.id.solodiary_pill_pts,
                     useLightForeground ? Color.parseColor("#D1FAE5") : Color.parseColor("#166534"));
 
-            views.setInt(R.id.solodiary_pill_space, "setBackgroundResource",
+            views.setInt(R.id.solodiary_pill_space_container, "setBackgroundResource",
                     useLightForeground ? R.drawable.widget_pill_space_bg : R.drawable.widget_pill_space_bg_light);
+            views.setInt(R.id.solodiary_pill_space_icon, "setColorFilter",
+                    useLightForeground ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"));
             views.setTextColor(R.id.solodiary_pill_space,
                     useLightForeground ? Color.parseColor("#F8FAFC") : Color.parseColor("#0F172A"));
 
@@ -354,6 +375,8 @@ public class SoloDiaryWidgetProvider extends AppWidgetProvider {
                     useLightForeground ? Color.parseColor("#F1F5F9") : Color.parseColor("#1E293B"));
             views.setTextColor(R.id.solodiary_month_total_pts,
                     useLightForeground ? Color.parseColor("#38BDF8") : Color.parseColor("#1D4ED8"));
+            views.setInt(R.id.solodiary_today_date_icon, "setColorFilter",
+                    useLightForeground ? Color.parseColor("#BAE6FD") : Color.parseColor("#0369A1"));
             views.setTextColor(R.id.solodiary_today_date_long,
                     useLightForeground ? Color.parseColor("#BAE6FD") : Color.parseColor("#0369A1"));
             views.setTextColor(R.id.solodiary_widget_empty,
@@ -421,7 +444,7 @@ public class SoloDiaryWidgetProvider extends AppWidgetProvider {
             views.setOnClickPendingIntent(R.id.solodiary_cog_btn, widgetSettingsIntent);
 
             PendingIntent profileIntent = createWidgetNavPendingIntent(context, 208, "profile_quickpop");
-            views.setOnClickPendingIntent(R.id.solodiary_pill_space, profileIntent);
+            views.setOnClickPendingIntent(R.id.solodiary_pill_space_container, profileIntent);
 
             PendingIntent todayIntent = createWidgetNavPendingIntent(context, 202, "today_points");
             views.setOnClickPendingIntent(R.id.solodiary_pill_pts, todayIntent);

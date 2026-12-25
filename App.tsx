@@ -1376,6 +1376,10 @@ const App: React.FC = () => {
         onToggleWidgetShowVoiceBtn={handleToggleWidgetShowVoiceBtn}
         widgetShowAddBtn={widgetShowAddBtn}
         onToggleWidgetShowAddBtn={handleToggleWidgetShowAddBtn}
+        userName={userName}
+        entries={entries}
+        goals={goals}
+        isAppDarkMode={isDarkMode}
       />
     </div>
   );

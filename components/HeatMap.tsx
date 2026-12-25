@@ -1,17 +1,22 @@
-import React, { useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useMemo, useRef, useLayoutEffect, useState } from 'react';
 import { ActivityEntry, Goal } from '../types';
+import { getCurrencySymbol, getAggregateCurrencyDisplay } from '../constants';
 
 export interface HeatMapDay {
   dateStr: string;
   isCurrentYear: boolean;
   count: number;
   points: number;
+  debit: number;
+  credit: number;
+  currency: string;
   dayOfWeek: number;
   dayOfMonth: number;
   month: number;
   hasGoal?: boolean;
   goalCount?: number;
   goalNames?: string[];
+  goalDetails?: { name: string; points: number }[];
 }
 
 interface HeatMapProps {
@@ -32,7 +37,7 @@ const themeColors = {
     med: 'bg-indigo-500/45 dark:bg-indigo-500/50',
     low: 'bg-indigo-500/20 dark:bg-indigo-200/20',
     activeBorder: 'border-[0.5px] border-indigo-500/10',
-    text: 'text-indigo-600 dark:text-indigo-400'
+    text: 'text-indigo-600 dark:text-indigo-400',
   },
   emerald: {
     full: 'bg-emerald-600 dark:bg-emerald-400 shadow-[0_0_4px_rgba(16,185,129,0.4)]',
@@ -40,7 +45,7 @@ const themeColors = {
     med: 'bg-emerald-500/45 dark:bg-emerald-500/50',
     low: 'bg-emerald-500/20 dark:bg-emerald-200/20',
     activeBorder: 'border-[0.5px] border-emerald-500/10',
-    text: 'text-emerald-650 dark:text-emerald-400'
+    text: 'text-emerald-650 dark:text-emerald-400',
   },
   amber: {
     full: 'bg-amber-500 dark:bg-amber-450 shadow-[0_0_4px_rgba(245,158,11,0.4)]',
@@ -48,7 +53,7 @@ const themeColors = {
     med: 'bg-amber-500/45 dark:bg-amber-500/50',
     low: 'bg-amber-500/20 dark:bg-amber-200/20',
     activeBorder: 'border-[0.5px] border-amber-500/10',
-    text: 'text-amber-600 dark:text-amber-400'
+    text: 'text-amber-600 dark:text-amber-400',
   },
   rose: {
     full: 'bg-rose-600 dark:bg-rose-500 shadow-[0_0_4px_rgba(244,63,94,0.4)]',
@@ -56,7 +61,7 @@ const themeColors = {
     med: 'bg-rose-500/45 dark:bg-rose-500/50',
     low: 'bg-rose-500/20 dark:bg-rose-200/20',
     activeBorder: 'border-[0.5px] border-rose-500/10',
-    text: 'text-rose-600 dark:text-rose-400'
+    text: 'text-rose-600 dark:text-rose-400',
   },
   purple: {
     full: 'bg-purple-600 dark:bg-purple-500 shadow-[0_0_4px_rgba(168,85,247,0.4)]',
@@ -64,7 +69,7 @@ const themeColors = {
     med: 'bg-purple-500/45 dark:bg-purple-500/50',
     low: 'bg-purple-500/20 dark:bg-purple-200/20',
     activeBorder: 'border-[0.5px] border-purple-500/10',
-    text: 'text-purple-600 dark:text-purple-400'
+    text: 'text-purple-600 dark:text-purple-400',
   },
   blue: {
     full: 'bg-blue-600 dark:bg-blue-500 shadow-[0_0_4px_rgba(59,130,246,0.4)]',
@@ -72,9 +77,11 @@ const themeColors = {
     med: 'bg-blue-500/45 dark:bg-blue-500/50',
     low: 'bg-blue-500/20 dark:bg-blue-200/20',
     activeBorder: 'border-[0.5px] border-blue-500/10',
-    text: 'text-blue-600 dark:text-blue-400'
-  }
+    text: 'text-blue-600 dark:text-blue-400',
+  },
 };
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const HeatMap: React.FC<HeatMapProps> = ({
   year,
@@ -84,7 +91,7 @@ const HeatMap: React.FC<HeatMapProps> = ({
   onDayClick,
   themeColor = 'indigo',
   maxMonth,
-  isScrollable = false
+  isScrollable = false,
 }) => {
   const selectedYear = year || new Date().getFullYear();
   const colors = themeColors[themeColor] || themeColors.indigo;
@@ -92,6 +99,13 @@ const HeatMap: React.FC<HeatMapProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const todayCellRef = useRef<HTMLDivElement>(null);
   const hasScrolledYearRef = useRef<number | null>(null);
+
+  const [hoveredTip, setHoveredTip] = useState<{
+    x: number;
+    y: number;
+    day: HeatMapDay;
+    label: string;
+  } | null>(null);
 
   const todayStr = useMemo(() => {
     const now = new Date();
@@ -103,35 +117,58 @@ const HeatMap: React.FC<HeatMapProps> = ({
 
   // Compile yearGrid dynamically (always returns full 53 weeks)
   const yearGrid = useMemo(() => {
-    const contributionsMap: Record<string, { count: number; points: number; hasGoal: boolean; goalCount: number; goalNames: string[] }> = {};
+    const contributionsMap: Record<
+      string,
+      {
+        count: number;
+        points: number;
+        debit: number;
+        credit: number;
+        dayEntries: ActivityEntry[];
+        hasGoal: boolean;
+        goalCount: number;
+        goalNames: string[];
+        goalDetails: { name: string; points: number }[];
+      }
+    > = {};
+
+    const ensure = (dateKey: string) => {
+      if (!contributionsMap[dateKey]) {
+        contributionsMap[dateKey] = {
+          count: 0,
+          points: 0,
+          debit: 0,
+          credit: 0,
+          dayEntries: [],
+          hasGoal: false,
+          goalCount: 0,
+          goalNames: [],
+          goalDetails: [],
+        };
+      }
+      return contributionsMap[dateKey];
+    };
 
     if (customData) {
       customData.forEach(item => {
         if (item && item.date) {
-          contributionsMap[item.date] = {
-            count: item.count !== undefined ? item.count : 1,
-            points: item.points || 0,
-            hasGoal: false,
-            goalCount: 0,
-            goalNames: []
-          };
+          const slot = ensure(item.date);
+          slot.count = item.count !== undefined ? item.count : 1;
+          slot.points = item.points || 0;
         }
       });
     } else {
       entries.forEach(e => {
         const eDate = e.fromDate || e.toDate;
-        // Critical Fix: Ensure eDate is a valid string before splitting to prevent blank screens
         if (e && eDate && typeof eDate === 'string') {
           const parts = eDate.split('-');
-          if (parts.length === 3) {
-            const yy = Number(parts[0]);
-            if (yy === selectedYear) {
-              if (!contributionsMap[eDate]) {
-                contributionsMap[eDate] = { count: 0, points: 0, hasGoal: false, goalCount: 0, goalNames: [] };
-              }
-              contributionsMap[eDate].count += 1;
-              contributionsMap[eDate].points += e.points || 0;
-            }
+          if (parts.length === 3 && Number(parts[0]) === selectedYear) {
+            const slot = ensure(eDate);
+            slot.count += 1;
+            slot.points += e.points || 0;
+            slot.debit += e.debit || 0;
+            slot.credit += e.credit || 0;
+            slot.dayEntries.push(e);
           }
         }
       });
@@ -141,27 +178,18 @@ const HeatMap: React.FC<HeatMapProps> = ({
       goals.forEach(g => {
         if (g && g.achievedAt && typeof g.achievedAt === 'string') {
           const parts = g.achievedAt.split('-');
-          if (parts.length === 3) {
-            const yy = Number(parts[0]);
-            if (yy === selectedYear) {
-              const gDate = g.achievedAt;
-              if (!contributionsMap[gDate]) {
-                contributionsMap[gDate] = { count: 0, points: 0, hasGoal: true, goalCount: 1, goalNames: [g.name || 'Goal Achieved'] };
-              } else {
-                contributionsMap[gDate].hasGoal = true;
-                contributionsMap[gDate].goalCount = (contributionsMap[gDate].goalCount || 0) + 1;
-                if (!contributionsMap[gDate].goalNames) {
-                  contributionsMap[gDate].goalNames = [];
-                }
-                contributionsMap[gDate].goalNames.push(g.name || 'Goal Achieved');
-              }
-            }
+          if (parts.length === 3 && Number(parts[0]) === selectedYear) {
+            const slot = ensure(g.achievedAt);
+            slot.hasGoal = true;
+            slot.goalCount += 1;
+            slot.goalNames.push(g.name || 'Goal Achieved');
+            slot.goalDetails.push({ name: g.name || 'Goal Achieved', points: g.points || 0 });
           }
         }
       });
     }
 
-    const grid = [];
+    const grid: HeatMapDay[][] = [];
     const firstJan = new Date(selectedYear, 0, 1);
     const dayOfWeek = firstJan.getDay();
     const startOfGrid = new Date(firstJan);
@@ -169,9 +197,8 @@ const HeatMap: React.FC<HeatMapProps> = ({
     const runner = new Date(startOfGrid);
 
     for (let w = 0; w < 53; w++) {
-      const weekDays = [];
+      const weekDays: HeatMapDay[] = [];
       for (let d = 0; d < 7; d++) {
-        // Safe localized manual string assembly avoiding ISO timezone bugs
         const yStr = runner.getFullYear();
         const mStr = String(runner.getMonth() + 1).padStart(2, '0');
         const dStr = String(runner.getDate()).padStart(2, '0');
@@ -179,18 +206,26 @@ const HeatMap: React.FC<HeatMapProps> = ({
 
         const isCurrentYear = runner.getFullYear() === selectedYear;
         const dayInfo = contributionsMap[dateStr];
-       
+        const currency =
+          dayInfo && dayInfo.dayEntries.length > 0
+            ? getCurrencySymbol(getAggregateCurrencyDisplay(dayInfo.dayEntries))
+            : '';
+
         weekDays.push({
           dateStr,
           isCurrentYear,
           count: dayInfo ? dayInfo.count : 0,
           points: dayInfo ? dayInfo.points : 0,
+          debit: dayInfo ? dayInfo.debit : 0,
+          credit: dayInfo ? dayInfo.credit : 0,
+          currency,
           hasGoal: dayInfo ? !!dayInfo.hasGoal : false,
-          goalCount: dayInfo ? (dayInfo.goalCount || 0) : 0,
-          goalNames: dayInfo ? (dayInfo.goalNames || []) : [],
+          goalCount: dayInfo ? dayInfo.goalCount : 0,
+          goalNames: dayInfo ? dayInfo.goalNames : [],
+          goalDetails: dayInfo ? dayInfo.goalDetails : [],
           dayOfWeek: d,
           dayOfMonth: runner.getDate(),
-          month: runner.getMonth()
+          month: runner.getMonth(),
         });
         runner.setDate(runner.getDate() + 1);
       }
@@ -216,7 +251,7 @@ const HeatMap: React.FC<HeatMapProps> = ({
       const containerRect = container.getBoundingClientRect();
       const cellRect = cell.getBoundingClientRect();
       const cellOffsetLeft = cellRect.left - containerRect.left + container.scrollLeft;
-      const targetScrollLeft = cellOffsetLeft - (container.clientWidth / 2) + (cellRect.width / 2);
+      const targetScrollLeft = cellOffsetLeft - container.clientWidth / 2 + cellRect.width / 2;
 
       container.scrollLeft = Math.max(0, targetScrollLeft);
       hasScrolledYearRef.current = selectedYear;
@@ -231,29 +266,174 @@ const HeatMap: React.FC<HeatMapProps> = ({
     }
   }, [isScrollable, selectedYear, yearGrid]);
 
+  const formatDayLabel = (day: HeatMapDay) => {
+    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day.dayOfWeek] || '';
+    return `${String(day.dayOfMonth).padStart(2, '0')} ${MONTH_NAMES[day.month]} ${selectedYear} (${weekday})`;
+  };
+
+  const renderFloatingTooltip = () => {
+    if (!hoveredTip) return null;
+    const { x, y, day, label } = hoveredTip;
+    const hasGoals = !!day.hasGoal && (day.goalDetails?.length || 0) > 0;
+    return (
+      <div
+        className={`fixed z-[99999] pointer-events-none bg-slate-950/95 text-white border rounded-xl shadow-2xl px-3 py-2 min-w-[195px] max-w-[270px] backdrop-blur-md no-print ${
+          hasGoals ? 'border-emerald-500/50' : 'border-slate-700/80'
+        }`}
+        style={{
+          left: Math.min(x + 14, (typeof window !== 'undefined' ? window.innerWidth : 1000) - 280),
+          top: Math.max(Math.min(y - 14, (typeof window !== 'undefined' ? window.innerHeight : 800) - 160), 12),
+        }}
+      >
+        <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-slate-800">
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider ${
+              hasGoals ? 'text-emerald-400' : 'text-sky-400'
+            }`}
+          >
+            {label}
+          </span>
+          <span
+            className={`text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+              day.points > 0 ? 'text-emerald-400' : day.points < 0 ? 'text-rose-400' : 'text-slate-400'
+            }`}
+          >
+            {day.points > 0 ? `+${day.points}` : day.points} pts
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[9px] font-semibold text-slate-300">
+          <span>
+            {day.count > 0 ? `${day.count} Log${day.count !== 1 ? 's' : ''}` : 'No logs recorded'}
+          </span>
+          {(day.credit > 0 || day.debit > 0) && (
+            <span className="flex items-center gap-1.5 font-mono tabular-nums">
+              {day.credit > 0 && (
+                <span className="text-emerald-400">
+                  +{day.credit}
+                  {day.currency}
+                </span>
+              )}
+              {day.debit > 0 && (
+                <span className="text-rose-400">
+                  -{day.debit}
+                  {day.currency}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+
+        {hasGoals && day.goalDetails && (
+          <div className="space-y-0.5 mt-1.5 pt-1 border-t border-slate-800/80">
+            {day.goalDetails.map((g, idx) => (
+              <div key={idx} className="flex items-start justify-between gap-2 text-[10px] leading-snug">
+                <span className="text-slate-100 font-semibold">
+                  <span className="text-emerald-400 mr-1">★</span>
+                  {g.name}
+                </span>
+                <span className="text-emerald-400 font-mono font-bold shrink-0">+{g.points}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderCell = (day: HeatMapDay, dIdx: number, fixedSize: boolean) => {
+    const isFutureMonth = maxMonth !== undefined && day.month > maxMonth;
+    const isClickable = day.isCurrentYear && !isFutureMonth;
+
+    let shadeClass = fixedSize ? 'bg-gray-200/60 dark:bg-slate-800/80' : 'bg-gray-200/60';
+    let activeBorder = fixedSize
+      ? 'border-[0.5px] border-gray-150/40 dark:border-slate-800/40'
+      : 'border-[0.5px] border-gray-150/40';
+
+    if (day.isCurrentYear && !isFutureMonth && (day.count > 0 || day.hasGoal)) {
+      const activeTheme = day.hasGoal ? themeColors.emerald : colors;
+      if (day.points >= 100) {
+        shadeClass = activeTheme.full;
+      } else if (day.points >= 60) {
+        shadeClass = activeTheme.high;
+      } else if (day.points >= 30) {
+        shadeClass = activeTheme.med;
+      } else {
+        shadeClass = activeTheme.low;
+      }
+      activeBorder = activeTheme.activeBorder;
+    } else if (!day.isCurrentYear) {
+      shadeClass = 'bg-transparent opacity-0 pointer-events-none';
+      activeBorder = 'border-transparent';
+    }
+
+    const label = formatDayLabel(day);
+    const goalsTooltipStr =
+      day.goalDetails && day.goalDetails.length > 0
+        ? day.goalDetails.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+        : '';
+
+    const isTodayCell = day.dateStr === todayStr && day.isCurrentYear;
+
+    return (
+      <div
+        key={dIdx}
+        ref={fixedSize && isTodayCell ? todayCellRef : undefined}
+        data-heatmap-tooltip={isClickable ? 'true' : undefined}
+        data-date={isClickable ? day.dateStr : undefined}
+        data-day-label={isClickable ? label : undefined}
+        data-points={isClickable ? day.points : undefined}
+        data-logs-count={isClickable ? day.count : undefined}
+        data-debit={isClickable ? day.debit : undefined}
+        data-credit={isClickable ? day.credit : undefined}
+        data-currency={isClickable ? day.currency : undefined}
+        data-goals-tooltip={isClickable ? goalsTooltipStr : undefined}
+        onClick={() => {
+          if (isClickable && onDayClick) {
+            onDayClick(day.dateStr, day.points, day.count);
+          }
+        }}
+        onMouseEnter={
+          isClickable ? e => setHoveredTip({ x: e.clientX, y: e.clientY, day, label }) : undefined
+        }
+        onMouseMove={
+          isClickable ? e => setHoveredTip({ x: e.clientX, y: e.clientY, day, label }) : undefined
+        }
+        onMouseLeave={isClickable ? () => setHoveredTip(null) : undefined}
+        className={`${
+          fixedSize ? 'w-[12px] h-[12px]' : 'w-full aspect-square'
+        } shrink-0 rounded-[2px] transition-all duration-150 relative ${shadeClass} ${activeBorder} ${
+          isClickable ? 'cursor-pointer hover:scale-125 hover:z-20 hover:ring-1 hover:ring-slate-900/40 shadow-sm' : ''
+        }`}
+      />
+    );
+  };
+
   if (!isScrollable) {
     return (
       <div
-        onTouchStartCapture={(e) => e.stopPropagation()}
-        onTouchEndCapture={(e) => e.stopPropagation()}
+        onTouchStartCapture={e => e.stopPropagation()}
+        onTouchEndCapture={e => e.stopPropagation()}
+        onMouseLeave={() => setHoveredTip(null)}
         className="relative pt-1 w-full"
       >
         <div className="w-full select-none space-y-1">
           {/* Month Labels row */}
           <div className="flex gap-[2px] h-4 w-full pl-8">
             {yearGrid.map((week, wIdx) => {
-              const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
               const firstDayInYear = week.find(d => d.isCurrentYear) || week[0];
               const m = firstDayInYear.month;
               const prevWeek = yearGrid[wIdx - 1];
               const prevMonth = prevWeek ? (prevWeek.find(d => d.isCurrentYear)?.month ?? -1) : -1;
-              const isFirstWeekOfThisMonth = wIdx === 0 || (prevMonth !== m);
+              const isFirstWeekOfThisMonth = wIdx === 0 || prevMonth !== m;
 
               return (
                 <div key={wIdx} className="flex-1 min-w-0 relative">
                   {isFirstWeekOfThisMonth && (
-                    <span className={`absolute left-0 text-[8px] font-black ${colors.text} uppercase tracking-wider whitespace-nowrap`}>
-                      {monthNames[m]}
+                    <span
+                      className={`absolute left-0 text-[8px] font-black ${colors.text} uppercase tracking-wider whitespace-nowrap`}
+                    >
+                      {MONTH_NAMES[m]}
                     </span>
                   )}
                 </div>
@@ -263,7 +443,6 @@ const HeatMap: React.FC<HeatMapProps> = ({
 
           {/* Matrix Row with integrated weekday labels for perfect align-stretch */}
           <div className="flex items-stretch gap-1 w-full">
-            {/* Day of Week Labels (Stretched to match matrix height perfectly) */}
             <div className="w-7 pr-1 flex flex-col justify-between text-[8px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest leading-none shrink-0 select-none py-[2px]">
               <span className="flex items-center justify-end">Sun</span>
               <span className="flex items-center justify-end">Mon</span>
@@ -274,85 +453,28 @@ const HeatMap: React.FC<HeatMapProps> = ({
               <span className="flex items-center justify-end">Sat</span>
             </div>
 
-            {/* Heatmap Matrix Grid */}
             <div className="flex gap-[2px] flex-1">
               {yearGrid.map((week, wIdx) => (
                 <div key={wIdx} className="flex-1 min-w-0 flex flex-col gap-[2px]">
-                  {week.map((day, dIdx) => {
-                    const isFutureMonth = maxMonth !== undefined && day.month > maxMonth;
-                    const isClickable = day.isCurrentYear && !isFutureMonth;
-
-                    let shadeClass = "bg-gray-200/60";
-                    let activeBorder = "border-[0.5px] border-gray-150/40";
-                   
-                    if (day.isCurrentYear && !isFutureMonth && (day.count > 0 || day.hasGoal)) {
-                      const activeTheme = day.hasGoal ? themeColors.emerald : colors;
-                      if (day.points >= 100) {
-                        shadeClass = activeTheme.full;
-                      } else if (day.points >= 60) {
-                        shadeClass = activeTheme.high;
-                      } else if (day.points >= 30) {
-                        shadeClass = activeTheme.med;
-                      } else {
-                        shadeClass = activeTheme.low;
-                      }
-                      activeBorder = activeTheme.activeBorder;
-                    } else if (!day.isCurrentYear) {
-                      shadeClass = "bg-transparent opacity-0 pointer-events-none";
-                      activeBorder = "border-transparent";
-                    }
-
-                    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-                    let formattedTip = "";
-                    if (isClickable) {
-                      formattedTip = `${monthNames[day.month]} ${day.dayOfMonth}, ${selectedYear}: ${day.count} log${day.count !== 1 ? 's' : ''} (${day.points} pts)`;
-                      if (day.hasGoal && day.goalNames && day.goalNames.length > 0) {
-                        formattedTip += ` • ${day.goalNames.join(', ')}`;
-                      }
-                    }
-
-                    const isTodayCell = day.dateStr === todayStr && day.isCurrentYear;
-
-                    return (
-                      <div
-                        key={dIdx}
-                        onClick={() => {
-                          if (isClickable && onDayClick) {
-                            onDayClick(day.dateStr, day.points, day.count);
-                          }
-                        }}
-                        className={`w-full aspect-square shrink-0 rounded-[2px] transition-all duration-200 relative ${shadeClass} ${activeBorder} group/day ${
-                          isTodayCell ? '' : ''
-                        } ${
-                          isClickable ? 'cursor-pointer hover:scale-110 shadow-sm' : ''
-                        }`}
-                        title={formattedTip}
-                      >
-                        {isClickable && (
-                          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 border border-slate-750 text-white text-[9px] px-2 py-1 rounded shadow-xl whitespace-nowrap opacity-0 group-hover/day:opacity-100 pointer-events-none transition-all duration-150 z-50 font-bold">
-                            {formattedTip}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {week.map((day, dIdx) => renderCell(day, dIdx, false))}
                 </div>
               ))}
             </div>
           </div>
         </div>
+        {renderFloatingTooltip()}
       </div>
     );
   }
 
   return (
     <div
-      onTouchStartCapture={(e) => e.stopPropagation()}
-      onTouchEndCapture={(e) => e.stopPropagation()}
+      onTouchStartCapture={e => e.stopPropagation()}
+      onTouchEndCapture={e => e.stopPropagation()}
+      onMouseLeave={() => setHoveredTip(null)}
       className="relative pt-1 w-full"
     >
       <div className="flex items-start gap-1 w-full">
-        {/* Day of Week Labels */}
         <div className="flex flex-col gap-[2px] pr-2 text-[8px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest leading-none shrink-0 select-none pt-4">
           <span className="h-[12px] flex items-center justify-end">Sun</span>
           <span className="h-[12px] flex items-center justify-end">Mon</span>
@@ -363,28 +485,26 @@ const HeatMap: React.FC<HeatMapProps> = ({
           <span className="h-[12px] flex items-center justify-end">Sat</span>
         </div>
 
-        {/* Outer scrolling container for horizontal scroll support */}
         <div
           ref={scrollContainerRef}
           className="flex-1 overflow-x-auto pb-1.5 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-track]:bg-transparent no-scrollbar"
         >
           <div className="w-max min-w-max space-y-1 select-none">
-           
-            {/* Month Labels row */}
             <div className="flex gap-[2px] h-4">
               {yearGrid.map((week, wIdx) => {
-                const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
                 const firstDayInYear = week.find(d => d.isCurrentYear) || week[0];
                 const m = firstDayInYear.month;
                 const prevWeek = yearGrid[wIdx - 1];
                 const prevMonth = prevWeek ? (prevWeek.find(d => d.isCurrentYear)?.month ?? -1) : -1;
-                const isFirstWeekOfThisMonth = wIdx === 0 || (prevMonth !== m);
+                const isFirstWeekOfThisMonth = wIdx === 0 || prevMonth !== m;
 
                 return (
                   <div key={wIdx} className="w-[12px] relative shrink-0">
                     {isFirstWeekOfThisMonth && (
-                      <span className={`absolute left-0 text-[8px] font-black ${colors.text} uppercase tracking-wider whitespace-nowrap`}>
-                        {monthNames[m]}
+                      <span
+                        className={`absolute left-0 text-[8px] font-black ${colors.text} uppercase tracking-wider whitespace-nowrap`}
+                      >
+                        {MONTH_NAMES[m]}
                       </span>
                     )}
                   </div>
@@ -392,76 +512,17 @@ const HeatMap: React.FC<HeatMapProps> = ({
               })}
             </div>
 
-            {/* Heatmap Matrix Row */}
             <div className="flex gap-[2px]">
               {yearGrid.map((week, wIdx) => (
                 <div key={wIdx} className="flex flex-col gap-[2px] w-[12px] shrink-0">
-                  {week.map((day, dIdx) => {
-                    const isFutureMonth = maxMonth !== undefined && day.month > maxMonth;
-                    const isClickable = day.isCurrentYear && !isFutureMonth;
-
-                    let shadeClass = "bg-gray-200/60 dark:bg-slate-800/80";
-                    let activeBorder = "border-[0.5px] border-gray-150/40 dark:border-slate-800/40";
-                   
-                    if (day.isCurrentYear && !isFutureMonth && (day.count > 0 || day.hasGoal)) {
-                      const activeTheme = day.hasGoal ? themeColors.emerald : colors;
-                      if (day.points >= 100) {
-                        shadeClass = activeTheme.full;
-                      } else if (day.points >= 60) {
-                        shadeClass = activeTheme.high;
-                      } else if (day.points >= 30) {
-                        shadeClass = activeTheme.med;
-                      } else {
-                        shadeClass = activeTheme.low;
-                      }
-                      activeBorder = activeTheme.activeBorder;
-                    } else if (!day.isCurrentYear) {
-                      shadeClass = "bg-transparent opacity-0 pointer-events-none";
-                      activeBorder = "border-transparent";
-                    }
-
-                    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-                    let formattedTip = "";
-                    if (isClickable) {
-                      formattedTip = `${monthNames[day.month]} ${day.dayOfMonth}, ${selectedYear}: ${day.count} log${day.count !== 1 ? 's' : ''} (${day.points} pts)`;
-                      if (day.hasGoal && day.goalNames && day.goalNames.length > 0) {
-                        formattedTip += ` • ${day.goalNames.join(', ')}`;
-                      }
-                    }
-
-                    const isTodayCell = day.dateStr === todayStr && day.isCurrentYear;
-
-                    return (
-                      <div
-                        key={dIdx}
-                        ref={isTodayCell ? todayCellRef : undefined}
-                        onClick={() => {
-                          if (isClickable && onDayClick) {
-                            onDayClick(day.dateStr, day.points, day.count);
-                          }
-                        }}
-                        className={`w-[12px] h-[12px] shrink-0 rounded-[2px] transition-all duration-200 relative ${shadeClass} ${activeBorder} group/day ${
-                          isTodayCell ? '' : ''
-                        } ${
-                          isClickable ? 'cursor-pointer hover:scale-110 shadow-sm' : ''
-                        }`}
-                        title={formattedTip}
-                      >
-                        {isClickable && (
-                          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 border border-slate-750 text-white text-[9px] px-2 py-1 rounded shadow-xl whitespace-nowrap opacity-0 group-hover/day:opacity-100 pointer-events-none transition-all duration-150 z-50 font-bold">
-                            {formattedTip}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {week.map((day, dIdx) => renderCell(day, dIdx, true))}
                 </div>
               ))}
             </div>
-
           </div>
         </div>
       </div>
+      {renderFloatingTooltip()}
     </div>
   );
 };

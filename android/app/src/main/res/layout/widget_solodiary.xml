@@ -128,8 +128,8 @@
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/solodiary_pill_space"
+            <LinearLayout
+                android:id="@+id/solodiary_pill_space_container"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -140,19 +140,35 @@
                 android:background="@drawable/widget_pill_space_bg"
                 android:clickable="true"
                 android:focusable="true"
-                android:ellipsize="end"
                 android:gravity="center"
-                android:maxLines="1"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
+                android:orientation="horizontal"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
                 android:paddingTop="3dp"
-                android:paddingBottom="3dp"
-                android:text="Zero-G Cadence"
-                android:textColor="#F8FAFC"
-                android:textSize="10.5sp"
-                android:textStyle="bold" />
+                android:paddingBottom="3dp">
+
+                <ImageView
+                    android:id="@+id/solodiary_pill_space_icon"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_marginRight="4dp"
+                    android:src="@drawable/ic_widget_trophy"
+                    android:contentDescription="@null" />
+
+                <TextView
+                    android:id="@+id/solodiary_pill_space"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Zero-G Cadence"
+                    android:textColor="#F8FAFC"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/solodiary_pill_percent"
@@ -249,9 +265,10 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="7.5dp"
-                android:layout_height="7.5dp"
-                android:src="@drawable/widget_dot_cyan"
+                android:id="@+id/solodiary_today_date_icon"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:src="@drawable/ic_widget_calendar_day_last"
                 android:contentDescription="@null" />
 
             <TextView
