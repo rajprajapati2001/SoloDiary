@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ActivityEntry, ActivityTemplate, Goal } from '../types';
-import { X, NotebookTabs, Save, Banknote, Clock, Zap, Target, FileText, Calendar as CalendarIcon, Link as LinkIcon, ChevronDown, Code, Star, ArrowDownLeft, ArrowUpRight, NotebookPen, Activity, KeySquare, Mic } from 'lucide-react';
+import { X, NotebookTabs, Save, Banknote, Clock, Zap, Target, FileText, Calendar as CalendarIcon, Link as LinkIcon, ChevronDown, Code, Star, ArrowDownLeft, ArrowUpRight, NotebookPen, Activity, KeySquare, Mic, Maximize2, Minimize2 } from 'lucide-react';
 import { useReducedMotion, motion, AnimatePresence } from 'motion/react';
 import { CURRENCY_MAP } from '../constants';
 import TimeProgressBar from './TimeProgressBar';
@@ -68,6 +68,8 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
   const [isLongEvent, setIsLongEvent] = useState(initialData?.isLongEvent ?? false);
   const [isCashTransaction, setIsCashTransaction] = useState(!!(initialData?.debit || initialData?.credit));
   const [isDescriptionOpen, setIsDescriptionOpen] = useState(!!(initialData?.description || initialData?.attachment));
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [viewportMaxPx, setViewportMaxPx] = useState<number | null>(null);
 
   const [fromDate, setFromDate] = useState(initialData?.fromDate ?? nowDefaults.today);
   const [fromTime, setFromTime] = useState(initialData?.fromTime ?? nowDefaults.currentTime);
@@ -233,65 +235,75 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const ensureDescriptionCaretVisible = useCallback(() => {
-    const textarea = descriptionRef.current;
-    const form = formRef.current;
-    if (!textarea || !form) return;
+  // Track mobile soft-keyboard visualViewport height so the modal & description stay comfortably on screen
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const updateViewport = () => {
+      const vv = window.visualViewport;
+      const visibleH = vv ? vv.height : window.innerHeight;
+      setViewportMaxPx(Math.max(300, Math.round(visibleH - 16)));
+    };
+    updateViewport();
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, [isOpen]);
 
+  // Smooth bounded auto-height for Description textarea without collapsing scroll position
+  useEffect(() => {
+    if (!isDescriptionOpen || !descriptionRef.current || !isBodyReady) return;
+    const textarea = descriptionRef.current;
     const computed = window.getComputedStyle(textarea);
     const lineHeight = parseFloat(computed.lineHeight) || 20;
     const padTop = parseFloat(computed.paddingTop) || 12;
-    const selStart = textarea.selectionStart ?? description.length;
-    const linesBeforeCaret = description.slice(0, selStart).split(/\r\n|\r|\n/).length;
-    const caretOffsetInTextarea = padTop + linesBeforeCaret * lineHeight;
+    const padBottom = parseFloat(computed.paddingBottom) || 12;
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
-    if (textarea.style.overflowY === 'auto') {
-      const visTop = textarea.scrollTop;
-      const visBottom = visTop + textarea.clientHeight;
-      if (caretOffsetInTextarea > visBottom - 8) {
-        textarea.scrollTop = caretOffsetInTextarea - textarea.clientHeight + lineHeight;
-      } else if (caretOffsetInTextarea - lineHeight < visTop) {
-        textarea.scrollTop = Math.max(0, caretOffsetInTextarea - lineHeight);
+    // Keep box comfortably visible above mobile keyboard; scroll internally for long stories
+    const vvHeight = (typeof window !== 'undefined' && window.visualViewport?.height) || (typeof window !== 'undefined' ? window.innerHeight : 700);
+    const minHeight = Math.round(lineHeight * 3.5 + padTop + padBottom);
+    const maxHeight = isDescriptionExpanded
+      ? Math.round(Math.min(vvHeight * 0.56, lineHeight * 24 + padTop + padBottom))
+      : isMobile
+        ? Math.round(Math.min(vvHeight * 0.34, lineHeight * 9 + padTop + padBottom))
+        : Math.round(lineHeight * 14 + padTop + padBottom);
+
+    const prevTextareaScroll = textarea.scrollTop;
+    const form = formRef.current;
+    const prevFormScroll = form ? form.scrollTop : 0;
+
+    const currentHeight = textarea.clientHeight;
+    // Measure natural height only when not already capped at maxHeight, avoiding scroll jump while writing long stories
+    if (textarea.scrollHeight > maxHeight) {
+      if (currentHeight !== maxHeight) {
+        textarea.style.height = `${maxHeight}px`;
       }
-    }
-
-    const textareaRect = textarea.getBoundingClientRect();
-    const formRect = form.getBoundingClientRect();
-    const caretViewportY = textareaRect.top + Math.min(caretOffsetInTextarea, textarea.clientHeight) - textarea.scrollTop;
-    const safeBottom = formRect.bottom - 28;
-    const safeTop = formRect.top + 28;
-    if (caretViewportY > safeBottom) {
-      form.scrollTop += (caretViewportY - safeBottom);
-    } else if (caretViewportY < safeTop) {
-      form.scrollTop -= (safeTop - caretViewportY);
-    }
-  }, [description]);
-
-  useEffect(() => {
-    if (!isDescriptionOpen || !descriptionRef.current || !isBodyReady) return;
-
-    const adjustHeight = () => {
-      const textarea = descriptionRef.current;
-      if (!textarea) return;
-      const computed = window.getComputedStyle(textarea);
-      const lineHeight = parseFloat(computed.lineHeight) || 20;
-      const padTop = parseFloat(computed.paddingTop) || 12;
-      const padBottom = parseFloat(computed.paddingBottom) || 12;
-      const maxHeight = Math.round(lineHeight * 36 + padTop + padBottom);
-
+      textarea.style.overflowY = 'auto';
+      textarea.scrollTop = prevTextareaScroll;
+    } else {
       textarea.style.height = 'auto';
-      const targetHeight = Math.min(textarea.scrollHeight, maxHeight);
+      const targetHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight);
       textarea.style.height = `${targetHeight}px`;
       textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
-    };
+      textarea.scrollTop = prevTextareaScroll;
+    }
 
-    adjustHeight();
-    const frameId = window.requestAnimationFrame(() => {
-      adjustHeight();
-      ensureDescriptionCaretVisible();
-    });
-    return () => window.cancelAnimationFrame(frameId);
-  }, [description, isDescriptionOpen, isBodyReady, initialData, ensureDescriptionCaretVisible]);
+    if (form && form.scrollTop !== prevFormScroll) {
+      form.scrollTop = prevFormScroll;
+    }
+  }, [description, isDescriptionOpen, isDescriptionExpanded, isBodyReady, initialData, viewportMaxPx]);
+
+  const handleDescriptionFocus = useCallback(() => {
+    const textarea = descriptionRef.current;
+    if (!textarea) return;
+    // Gently reveal the description box above the mobile keyboard once on focus, without fighting typing
+    window.setTimeout(() => {
+      textarea.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 220);
+  }, []);
 
   // --- Memoized Data ---
   const activeGoals = useMemo(() => (isHeavyUiReady ? goals.filter(g => !g.achievedAt) : []), [goals, isHeavyUiReady]);
@@ -480,7 +492,8 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
             className={`fixed inset-0 z-[201] flex items-center justify-center md:p-4 p-2 pointer-events-none`}
           >
 <div
-  className={`bg-white dark:bg-slate-900 w-full max-w-lg md:rounded-[2.5rem] rounded-[1.5rem] shadow-xl overflow-hidden max-h-[90vh] flex flex-col border border-slate-100 dark:border-white/10 pointer-events-auto`}
+  style={viewportMaxPx ? { maxHeight: `${viewportMaxPx}px` } : undefined}
+  className="bg-white dark:bg-slate-900 w-full max-w-lg md:rounded-[2.5rem] rounded-[1.5rem] shadow-xl overflow-hidden max-h-[90dvh] flex flex-col border border-slate-100 dark:border-white/10 pointer-events-auto"
 >
   {/* Header */}
   <div className="px-6 py-4 border-b border-gray-100 dark:border-white/10 flex justify-between items-center bg-white dark:bg-slate-900 z-10">
@@ -828,19 +841,29 @@ const EntryForm: React.FC<EntryFormProps> = ({ isOpen, onClose, onSave, initialD
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
               <label className="inline-flex items-center gap-1 text-[10px] font-black uppercase opacity-70 text-black dark:text-white"><NotebookPen size={12} className="text-pink-500"/>Activity Notes...</label>
-              <span className="text-[10px] font-black tabular-nums opacity-60 text-black dark:text-white">
-                {lineCount} • {charCount}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black tabular-nums opacity-60 text-black dark:text-white">
+                  {lineCount} • {charCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsDescriptionExpanded(prev => !prev)}
+                  title={isDescriptionExpanded ? 'Compact editor' : 'Expand editor'}
+                  aria-label={isDescriptionExpanded ? 'Compact editor' : 'Expand editor'}
+                  className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                >
+                  {isDescriptionExpanded ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                </button>
+              </div>
             </div>
             <textarea
               ref={descriptionRef}
               value={description}
               onChange={e => setDescription(e.target.value)}
-              onKeyUp={ensureDescriptionCaretVisible}
-              onClick={ensureDescriptionCaretVisible}
+              onFocus={handleDescriptionFocus}
               placeholder="Tell your story..."
               rows={3}
-              className="w-full px-4 py-3 rounded-2xl border border-gray-200 dark:bg-black/20 dark:border-white/10 text-black dark:text-white text-sm leading-5 resize-none overflow-hidden outline-none focus:border-pink-500 transition-colors"
+              className="w-full px-4 py-3 rounded-2xl border border-gray-200 dark:bg-black/20 dark:border-white/10 text-black dark:text-white text-sm leading-5 resize-none outline-none focus:border-pink-500 transition-colors overscroll-contain touch-pan-y"
             />
           </div>
 

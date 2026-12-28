@@ -478,50 +478,50 @@ const DiaryView: React.FC<DiaryViewProps> = ({ entries, goals, onEdit, onDelete 
   <div className="grid grid-cols-2 gap-2 w-full bg-white/5 dark:bg-slate-800/20 md:p-4 p-2 rounded-3xl border border-gray-100/50 dark:border-slate-700/50 no-print">
     
     {/* From Month Input Selection */}
-    <div className="relative flex items-center justify-between gap-3 bg-white/10 dark:bg-slate-800 p-2 md:px-6 px-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-xl w-full transition-all focus-within:border-pink-500 overflow-hidden cursor-pointer hover:border-pink-400">
-      {/* Left side: Pink Icon + Your Custom Formatted Text */}
-      <div className="flex items-center gap-3">
-        <Calendar size={18} className="text-pink-500 shrink-0" />
-        <span className="text-sm font-bold text-gray-900 dark:text-white block md:hidden">
-          {fromMonth ? formatMonthMobile(fromMonth) : 'Beginning'}
-        </span>
-        <span className="text-sm font-bold text-gray-900 dark:text-white hidden md:block">
-          {fromMonth ? formatMonthDesktop(fromMonth) : 'Beginning'}
-        </span>
-      </div>
-
-      {/* Right side: Native Input displaying ONLY the default calendar icon */}
+    <div className="relative flex items-center gap-3 bg-white/10 dark:bg-slate-800 p-2 md:px-6 px-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-xl w-full transition-all focus-within:border-pink-500 overflow-hidden cursor-pointer hover:border-pink-400">
+      {/* Left side: Pink Calendar Icon + Invisible Native Month Input */}
       <div className="relative w-6 h-6 flex items-center justify-center shrink-0">
+        <Calendar size={18} className="text-pink-500 pointer-events-none" />
         <input 
           type="month" 
           value={fromMonth} 
           onChange={e => handleFromMonthChange(e.target.value)} 
-          className="absolute inset-0 w-full h-full opacity-100 cursor-pointer text-transparent bg-transparent outline-none border-none [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-datetime-edit]:hidden"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:light] dark:[color-scheme:dark]"
         />
+      </div>
+
+      {/* Custom Formatted Text */}
+      <div className="flex items-center min-w-0">
+        <span className="text-sm font-bold text-gray-900 dark:text-white block md:hidden truncate">
+          {fromMonth ? formatMonthMobile(fromMonth) : 'Beginning'}
+        </span>
+        <span className="text-sm font-bold text-gray-900 dark:text-white hidden md:block truncate">
+          {fromMonth ? formatMonthDesktop(fromMonth) : 'Beginning'}
+        </span>
       </div>
     </div>
 
     {/* To Month Input Selection */}
-    <div className="relative flex items-center justify-between gap-3 bg-white/10 dark:bg-slate-800 p-2 md:px-6 px-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-xl w-full transition-all focus-within:border-pink-500 overflow-hidden cursor-pointer hover:border-pink-400">
-      {/* Left side: Pink Icon + Your Custom Formatted Text */}
-      <div className="flex items-center gap-3">
-        <Calendar size={18} className="text-pink-500 shrink-0" />
-        <span className="text-sm font-bold text-gray-900 dark:text-white block md:hidden">
-          {toMonth ? formatMonthMobile(toMonth) : 'Today'}
-        </span>
-        <span className="text-sm font-bold text-gray-900 dark:text-white hidden md:block">
-          {toMonth ? formatMonthDesktop(toMonth) : 'Today'}
-        </span>
-      </div>
-
-      {/* Right side: Native Input displaying ONLY the default calendar icon */}
+    <div className="relative flex items-center gap-3 bg-white/10 dark:bg-slate-800 p-2 md:px-6 px-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-xl w-full transition-all focus-within:border-pink-500 overflow-hidden cursor-pointer hover:border-pink-400">
+      {/* Left side: Pink Calendar Icon + Invisible Native Month Input */}
       <div className="relative w-6 h-6 flex items-center justify-center shrink-0">
+        <Calendar size={18} className="text-pink-500 pointer-events-none" />
         <input 
           type="month" 
           value={toMonth} 
           onChange={e => handleToMonthChange(e.target.value)} 
-          className="absolute inset-0 w-full h-full opacity-100 cursor-pointer text-transparent bg-transparent outline-none border-none [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-datetime-edit]:hidden"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:light] dark:[color-scheme:dark]"
         />
+      </div>
+
+      {/* Custom Formatted Text */}
+      <div className="flex items-center min-w-0">
+        <span className="text-sm font-bold text-gray-900 dark:text-white block md:hidden truncate">
+          {toMonth ? formatMonthMobile(toMonth) : 'Today'}
+        </span>
+        <span className="text-sm font-bold text-gray-900 dark:text-white hidden md:block truncate">
+          {toMonth ? formatMonthDesktop(toMonth) : 'Today'}
+        </span>
       </div>
     </div>
 

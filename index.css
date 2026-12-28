@@ -256,7 +256,8 @@ body {
   to { transform: translateY(100%); }
 }
 
-.desktop-view-active #printable-report {
+.desktop-view-active #printable-report,
+.desktop-view-active #lite-monthly-preview {
   width: 1024px !important;
   min-width: 1024px;
   transform-origin: top left;
@@ -456,4 +457,49 @@ body {
 .widget-hl-blue { --widget-hl-rgb: 59, 130, 246; }
 .widget-hl-emerald { --widget-hl-rgb: 16, 185, 129; }
 .widget-hl-pink { --widget-hl-rgb: 236, 72, 153; }
+
+/* Annual Variance Projection month transition animations */
+@keyframes annualCurveDraw {
+  from { stroke-dashoffset: 2400; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes annualAreaFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes annualPointPop {
+  from { opacity: 0; transform: translateY(6px) scale(0.75); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes annualRowFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.annual-curve-draw {
+  stroke-dasharray: 2400;
+  stroke-dashoffset: 0;
+  animation: annualCurveDraw 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.annual-area-fade {
+  animation: annualAreaFade 0.55s ease-out forwards;
+}
+.annual-point-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: annualPointPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.annual-table-animate tbody tr {
+  animation: annualRowFade 0.32s ease-out backwards;
+}
+@media print {
+  .annual-curve-draw,
+  .annual-area-fade,
+  .annual-point-pop,
+  .annual-table-animate tbody tr {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
 

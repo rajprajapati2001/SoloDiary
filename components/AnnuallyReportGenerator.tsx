@@ -228,6 +228,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 }) => {
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear().toString());
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
+  const [projectionMonth, setProjectionMonth] = useState<string>('ALL');
   const [focusedMonth, setFocusedMonth] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [cashFilter, setCashFilter] = useState<'all' | 'transactions' | 'debit' | 'credit'>('all');
@@ -240,6 +241,15 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
   const [isClosingDesktop, setIsClosingDesktop] = useState(false);
   const [tempExportMount, setTempExportMount] = useState(false);
   const [exportBusy, setExportBusy] = useState<'pdf' | 'html' | 'png' | null>(null);
+  const [isLitePreview, setIsLitePreview] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('solodiary_annual_lite_preview') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [forceOriginalForExport, setForceOriginalForExport] = useState<boolean>(false);
+  const [liteShowAllLogs, setLiteShowAllLogs] = useState<boolean>(false);
   const [hoverTooltip, setHoverTooltip] = useState<{
     x: number;
     y: number;
@@ -251,6 +261,19 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
   const reportWrapperRef = useRef<HTMLDivElement>(null);
   const printableReportRef = useRef<HTMLDivElement>(null);
   const isReportMounted = isDesktop || isPreviewOpen || tempExportMount;
+  const renderOriginal = !isLitePreview || forceOriginalForExport;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('solodiary_annual_lite_preview', isLitePreview ? 'true' : 'false');
+    } catch {
+      // ignore storage quota / privacy mode errors
+    }
+  }, [isLitePreview]);
+
+  useEffect(() => {
+    setLiteShowAllLogs(false);
+  }, [selectedYear, isLitePreview]);
 
   const currentYearNum = new Date().getFullYear();
 
@@ -435,6 +458,57 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       };
     });
   }, [currentYearEntries, achievedAnnualGoals, selectedYear, isLeapYear]);
+
+  // Daily breakdown map for each month (used when selecting a single month in Annual Variance Projection)
+  const allMonthsDailyData = useMemo(() => {
+    const weekdayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    const map: Record<string, Array<{
+      dayNum: number;
+      fullDate: string;
+      monthShort: string;
+      weekdayShort: string;
+      points: number;
+      count: number;
+      debit: number;
+      credit: number;
+      net: number;
+      curr: string;
+      achievedGoals: Array<{ id: string; name: string; points: number }>;
+    }>> = {};
+
+    monthlyBreakdown.forEach((m, monthIdx) => {
+      const days: typeof map[string] = [];
+      for (let d = 1; d <= m.daysCount; d++) {
+        const dayStr = String(d).padStart(2, '0');
+        const fullDate = `${selectedYear}-${m.monthNum}-${dayStr}`;
+        const dateObj = new Date(yearNum, monthIdx, d);
+        const dayEntries = m.entries.filter(e => (e.fromDate || e.toDate) === fullDate);
+        const pts = dayEntries.reduce((s, e) => s + (e.points || 0), 0);
+        const debit = dayEntries.reduce((s, e) => s + (e.debit || 0), 0);
+        const credit = dayEntries.reduce((s, e) => s + (e.credit || 0), 0);
+        const curr = getCurrencySymbol(getAggregateCurrencyDisplay(dayEntries));
+        const dayGoals = achievedAnnualGoals
+          .filter(g => g.achievedAt === fullDate)
+          .map(g => ({ id: g.id, name: g.name, points: g.points || 0 }));
+
+        days.push({
+          dayNum: d,
+          fullDate,
+          monthShort: m.shortName,
+          weekdayShort: weekdayNames[dateObj.getDay()],
+          points: pts,
+          count: dayEntries.length,
+          debit,
+          credit,
+          net: credit - debit,
+          curr,
+          achievedGoals: dayGoals,
+        });
+      }
+      map[m.monthNum] = days;
+    });
+    return map;
+  }, [monthlyBreakdown, achievedAnnualGoals, selectedYear, yearNum]);
 
   const userYearPoints = useMemo(() => {
     return currentYearEntries.reduce((s, e) => s + (e.points || 0), 0);
@@ -714,11 +788,17 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 
   const ensureAnnualReportVisible = async () => {
     const needsTempMount = !isDesktop && !isPreviewOpen;
+    const needsForceOriginal = isLitePreview;
     if (needsTempMount) {
       setTempExportMount(true);
-      await new Promise(resolve => setTimeout(resolve, 160));
     }
-    return needsTempMount;
+    if (needsForceOriginal) {
+      setForceOriginalForExport(true);
+    }
+    if (needsTempMount || needsForceOriginal) {
+      await new Promise(resolve => setTimeout(resolve, 180));
+    }
+    return { didTempMount: needsTempMount, didForceOriginal: needsForceOriginal };
   };
 
   const handleCardPreviewClick = () => {
@@ -734,8 +814,9 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     if (exportBusy) return;
     setExportBusy('pdf');
     let didTempMount = false;
+    let didForceOriginal = false;
     try {
-      didTempMount = await ensureAnnualReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureAnnualReportVisible());
       const cleanName = userName.replace(/[^a-z0-9]/gi, '_');
       const fileName = `SoloDiary-Annual-${cleanName}-${selectedYear}`;
 
@@ -804,7 +885,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       try {
         const originalTitle = document.title;
         document.title = fileName;
-        if (didTempMount) {
+        if (didTempMount || didForceOriginal) {
           await new Promise<void>(resolve => {
             let settled = false;
             const cleanup = () => {
@@ -827,6 +908,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
         window.print();
       }
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -836,8 +918,9 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     if (exportBusy) return;
     setExportBusy('png');
     let didTempMount = false;
+    let didForceOriginal = false;
     try {
-      didTempMount = await ensureAnnualReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureAnnualReportVisible());
       const element = document.getElementById('annual-printable-report');
       if (!element) {
         alert('Annual report element not found');
@@ -924,6 +1007,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       console.error('Annual screenshot generation failed:', err);
       alert('Failed to generate annual image. Please try again.');
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -933,14 +1017,17 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     if (exportBusy) return;
     setExportBusy('html');
     let didTempMount = false;
+    let didForceOriginal = false;
     const previousSearch = searchQuery;
     const previousMonthFilter = monthFilter;
+    const previousProjectionMonth = projectionMonth;
     try {
-      didTempMount = await ensureAnnualReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureAnnualReportVisible());
 
-      if (previousSearch || previousMonthFilter !== 'ALL') {
+      if (previousSearch || previousMonthFilter !== 'ALL' || previousProjectionMonth !== 'ALL') {
         setSearchQuery('');
         setMonthFilter('ALL');
+        setProjectionMonth('ALL');
         await new Promise(resolve => setTimeout(resolve, 90));
       }
 
@@ -948,6 +1035,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       if (!element) {
         if (previousSearch) setSearchQuery(previousSearch);
         if (previousMonthFilter !== 'ALL') setMonthFilter(previousMonthFilter);
+        if (previousProjectionMonth !== 'ALL') setProjectionMonth(previousProjectionMonth);
         return;
       }
 
@@ -961,6 +1049,15 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
     if (monthFilterEl) {
       monthFilterEl.value = 'ALL';
       Array.from(monthFilterEl.options).forEach(opt => {
+        if (opt.value === 'ALL') opt.setAttribute('selected', '');
+        else opt.removeAttribute('selected');
+      });
+    }
+
+    const projMonthEl = element.querySelector('#annual-projection-month-select') as HTMLSelectElement | null;
+    if (projMonthEl) {
+      projMonthEl.value = 'ALL';
+      Array.from(projMonthEl.options).forEach(opt => {
         if (opt.value === 'ALL') opt.setAttribute('selected', '');
         else opt.removeAttribute('selected');
       });
@@ -1111,7 +1208,11 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           align-items: center;
           justify-content: center;
           overflow: hidden;
-          border-radius: 4px;
+          border-radius: 0 !important;
+        }
+        .qr-hover-link svg,
+        .qr-frame {
+          border-radius: 0 !important;
         }
         .qr-hover-overlay {
           position: absolute;
@@ -1124,9 +1225,57 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           opacity: 0;
           transition: opacity 0.15s ease;
           pointer-events: none;
+          border-radius: 0 !important;
         }
         .qr-hover-link:hover .qr-hover-overlay {
           opacity: 1 !important;
+        }
+        /* Animated Annual Variance Projection Month Switching */
+        @keyframes annualCurveDraw {
+          from { stroke-dashoffset: 2400; }
+          to { stroke-dashoffset: 0; }
+        }
+        @keyframes annualAreaFade {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @keyframes annualPointPop {
+          from { opacity: 0; transform: translateY(6px) scale(0.75); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes annualRowFade {
+          from { opacity: 0; transform: translateY(4px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .annual-curve-draw {
+          stroke-dasharray: 2400;
+          stroke-dashoffset: 0;
+          animation: annualCurveDraw 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .annual-area-fade {
+          animation: annualAreaFade 0.55s ease-out forwards;
+        }
+        .annual-point-pop {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: annualPointPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+        }
+        .annual-table-animate tbody tr {
+          animation: annualRowFade 0.32s ease-out backwards;
+        }
+        .annual-goal-labels-hidden .annual-goal-label {
+          display: none !important;
+        }
+        @media print {
+          .annual-curve-draw,
+          .annual-area-fade,
+          .annual-point-pop,
+          .annual-table-animate tbody tr {
+            animation: none !important;
+            stroke-dashoffset: 0 !important;
+            opacity: 1 !important;
+            transform: none !important;
+          }
         }
         #annual-toggle-cash-filter-btn[data-cash-filter="transactions"] { background-color: #f59e0b !important; color: #fff !important; border-color: #f59e0b !important; }
         #annual-toggle-cash-filter-btn[data-cash-filter="debit"] { background-color: #ef4444 !important; color: #fff !important; border-color: #ef4444 !important; }
@@ -1634,6 +1783,251 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             }
           });
         })();
+
+        // Interactive Month Switcher for Annual Variance Projection Graph & Bottom Table (with animation)
+        (function() {
+          var data = ${JSON.stringify({
+            year: selectedYear,
+            svgWidth: 800,
+            svgHeight: 230,
+            svgPadX: 44,
+            svgPadTop: 44,
+            svgPadBottom: 34,
+            months: monthlyBreakdown.map(m => ({
+              monthNum: m.monthNum,
+              fullName: m.fullName,
+              shortName: m.shortName,
+              daysCount: m.daysCount,
+              activeDays: m.activeDays,
+              count: m.count,
+              points: m.points,
+              pct: Number(m.pct.toFixed(1)),
+              debit: m.debit,
+              credit: m.credit,
+              net: m.net,
+              curr: getCurrencySymbol(getAggregateCurrencyDisplay(m.entries)),
+              achievedGoals: m.achievedGoals.map(g => ({ id: g.id, name: g.name, points: g.points || 0 })),
+            })),
+            dailyByMonth: allMonthsDailyData,
+          }).replace(/</g, '\\u003c')};
+
+          var sel = document.getElementById('annual-projection-month-select');
+          var svgEl = document.getElementById('annual-projection-svg');
+          var subtitleEl = document.getElementById('annual-projection-subtitle');
+          var badgeEl = document.getElementById('annual-projection-target-badge');
+          var tableWrap = document.getElementById('annual-projection-table-wrapper');
+          var headingTitle = document.getElementById('annual-projection-heading-text');
+          if (!sel || !svgEl || !tableWrap) return;
+
+          function esc(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          }
+
+          function fmtPts(n) {
+            return Number(n || 0).toLocaleString();
+          }
+
+          function renderProjection(val) {
+            var W = data.svgWidth, H = data.svgHeight, px = data.svgPadX, pt = data.svgPadTop, pb = data.svgPadBottom;
+            var plotH = H - pt - pb;
+            var chartBox = svgEl.closest('.annual-linegraph-container');
+            var labelsHidden = chartBox && chartBox.classList.contains('annual-goal-labels-hidden');
+
+            var svgInner = '<defs><linearGradient id="annualLineGrad" x1="0%" y1="0%" x2="0%" y2="100%">' +
+              '<stop offset="0%" stop-color="#4f46e5" stop-opacity="0.24" />' +
+              '<stop offset="100%" stop-color="#4f46e5" stop-opacity="0.01" />' +
+              '</linearGradient></defs>';
+
+            svgInner += '<line x1="' + px + '" y1="' + (H - pb) + '" x2="' + (W - px) + '" y2="' + (H - pb) + '" stroke="#cbd5e1" stroke-width="1" />';
+
+            if (val === 'ALL') {
+              if (headingTitle) headingTitle.textContent = 'Annual Variance Projection (Jan – Dec ' + data.year + ')';
+              if (subtitleEl) subtitleEl.textContent = '12-Month Yield Curve (' + data.year + ')';
+              if (badgeEl) badgeEl.textContent = 'Monthly Target ~3,000 Pts';
+
+              var maxP = 3100;
+              data.months.forEach(function(m) { if (m.points > maxP) maxP = m.points; });
+              var baseY = H - pb - (3000 * plotH) / maxP;
+              svgInner += '<line x1="' + px + '" y1="' + baseY + '" x2="' + (W - px) + '" y2="' + baseY + '" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4" opacity="0.55" />';
+
+              var pts = data.months.map(function(m, i) {
+                return {
+                  m: m,
+                  x: px + (i * (W - px * 2)) / 11,
+                  y: H - pb - (m.points * plotH) / maxP,
+                };
+              });
+              var poly = pts.map(function(p) { return p.x + ',' + p.y; }).join(' ');
+              svgInner += '<path class="annual-area-fade" d="M ' + px + ',' + (H - pb) + ' L ' + poly + ' L ' + (W - px) + ',' + (H - pb) + ' Z" fill="url(#annualLineGrad)" />';
+              svgInner += '<polyline class="annual-curve-draw" fill="none" stroke="#4f46e5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '" />';
+
+              pts.forEach(function(p, idx) {
+                var m = p.m;
+                var hasG = m.achievedGoals && m.achievedGoals.length > 0;
+                var gStr = hasG ? m.achievedGoals.map(function(g) { return esc(g.name) + ' (+' + g.points + ' pts)'; }).join(' || ') : '';
+                svgInner += '<g class="cursor-pointer group annual-point-pop" style="animation-delay:' + (idx * 25) + 'ms" data-annual-month-jump="' + m.monthNum + '" data-day-label="' + esc(m.fullName + ' ' + data.year) + '" data-points="' + m.points + '" data-goals-tooltip="' + gStr + '">';
+                svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="13" fill="transparent" />';
+                svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="4.5" fill="' + (hasG ? '#10b981' : '#4f46e5') + '" />';
+                svgInner += '<text x="' + p.x + '" y="' + (p.y - 10) + '" text-anchor="middle" font-size="9" class="fill-indigo-700 font-bold" style="fill:#4338ca;font-weight:700">' + m.points + '</text>';
+                if (hasG) {
+                  svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="8" fill="none" stroke="#10b981" stroke-width="1.2" stroke-dasharray="2 1" />';
+                  svgInner += '<text x="' + p.x + '" y="' + (p.y - 20) + '" text-anchor="middle" style="fill:#10b981;font-size:13px;font-weight:900">★</text>';
+                  var sliceG = m.achievedGoals.slice(0, 2);
+                  var startY = p.y - 32 - (sliceG.length - 1) * 10;
+                  svgInner += '<text x="' + p.x + '" y="' + startY + '" text-anchor="middle" class="annual-goal-label" style="paint-order:stroke;stroke-linejoin:round;stroke:#fff;stroke-width:3px;fill:#059669;font-size:8.5px;font-weight:800;' + (labelsHidden ? 'display:none;' : '') + '">';
+                  sliceG.forEach(function(g, gi) {
+                    var gName = g.name.length > 14 ? g.name.slice(0, 12) + '…' : g.name;
+                    svgInner += '<tspan x="' + p.x + '" dy="' + (gi === 0 ? 0 : '10px') + '">' + esc(gName) + '</tspan>';
+                  });
+                  svgInner += '</text>';
+                }
+                svgInner += '<text x="' + p.x + '" y="' + (H - 13) + '" text-anchor="middle" font-size="9.5" style="fill:#64748b;font-family:monospace;font-weight:700">' + m.shortName + '</text>';
+                svgInner += '</g>';
+              });
+
+              var tableHtml = '<table class="w-full text-left border-collapse annual-table-animate">' +
+                '<thead class="table-header-group"><tr class="bg-slate-900 text-white">' +
+                '<th class="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">Month</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Active</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Logs</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Yield Pts</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Efficiency</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Goals</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Debit</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Credit</th>' +
+                '<th class="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Net Flow</th>' +
+                '</tr></thead><tbody class="divide-y divide-slate-100 text-[8.5px] tabular-nums">';
+
+              data.months.forEach(function(m, idx) {
+                var hasG = m.achievedGoals && m.achievedGoals.length > 0;
+                var gStr = hasG ? m.achievedGoals.map(function(g) { return esc(g.name) + ' (+' + g.points + ' pts)'; }).join(' || ') : '';
+                var effCls = m.pct >= 80 ? 'text-emerald-600' : m.pct >= 40 ? 'text-blue-600' : 'text-slate-500';
+                var netCls = m.net < 0 ? 'text-red-600' : m.net > 0 ? 'text-emerald-600' : 'text-slate-400';
+                tableHtml += '<tr style="animation-delay:' + (idx * 22) + 'ms" data-annual-month-jump="' + m.monthNum + '" data-day-label="' + esc(m.fullName + ' ' + data.year) + '" data-points="' + m.points + '" data-goals-tooltip="' + gStr + '" class="cursor-pointer transition-colors hover:bg-indigo-50/50">' +
+                  '<td class="px-2.5 py-1 font-bold text-slate-900">' + esc(m.fullName) + '</td>' +
+                  '<td class="px-2 py-1 text-center text-slate-600">' + m.activeDays + '/' + m.daysCount + '</td>' +
+                  '<td class="px-2 py-1 text-center text-slate-700 font-medium">' + m.count + '</td>' +
+                  '<td class="px-2 py-1 text-right font-bold text-slate-950">' + fmtPts(m.points) + '</td>' +
+                  '<td class="px-2 py-1 text-center"><span class="font-semibold ' + effCls + '">' + m.pct.toFixed(1) + '%</span></td>' +
+                  '<td class="px-2 py-1 text-center font-semibold text-emerald-600">' + (hasG ? m.achievedGoals.length + ' ★' : '—') + '</td>' +
+                  '<td class="px-2 py-1 text-right text-red-600">' + (m.debit > 0 ? '-' + m.curr + fmtPts(m.debit) : '—') + '</td>' +
+                  '<td class="px-2 py-1 text-right text-emerald-600">' + (m.credit > 0 ? '+' + m.curr + fmtPts(m.credit) : '—') + '</td>' +
+                  '<td class="px-2.5 py-1 text-right font-bold ' + netCls + '">' + ((m.debit > 0 || m.credit > 0) ? (m.net < 0 ? '-' : '+') + m.curr + fmtPts(Math.abs(m.net)) : '—') + '</td>' +
+                  '</tr>';
+              });
+              tableHtml += '</tbody></table>';
+              tableWrap.innerHTML = tableHtml;
+            } else {
+              var monthObj = data.months.find(function(m) { return m.monthNum === val; });
+              var days = data.dailyByMonth[val] || [];
+              if (!monthObj || !days.length) return;
+
+              if (headingTitle) headingTitle.textContent = 'Variance Projection (' + monthObj.fullName + ' ' + data.year + ')';
+              if (subtitleEl) subtitleEl.textContent = monthObj.fullName + ' ' + data.year + ' Daily Yield Curve (' + days.length + ' Days)';
+              if (badgeEl) badgeEl.textContent = 'Daily Target ~100 Pts';
+
+              var maxP = 150;
+              days.forEach(function(d) { if (d.points > maxP) maxP = d.points; });
+              var baseY = H - pb - (100 * plotH) / maxP;
+              svgInner += '<line x1="' + px + '" y1="' + baseY + '" x2="' + (W - px) + '" y2="' + baseY + '" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4" opacity="0.55" />';
+
+              var denom = Math.max(days.length - 1, 1);
+              var dPts = days.map(function(d, i) {
+                return {
+                  d: d,
+                  x: px + (i * (W - px * 2)) / denom,
+                  y: H - pb - (d.points * plotH) / maxP,
+                };
+              });
+              var dPoly = dPts.map(function(p) { return p.x + ',' + p.y; }).join(' ');
+              svgInner += '<path class="annual-area-fade" d="M ' + px + ',' + (H - pb) + ' L ' + dPoly + ' L ' + (W - px) + ',' + (H - pb) + ' Z" fill="url(#annualLineGrad)" />';
+              svgInner += '<polyline class="annual-curve-draw" fill="none" stroke="#4f46e5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="' + dPoly + '" />';
+
+              dPts.forEach(function(p, idx) {
+                var d = p.d;
+                var hasG = d.achievedGoals && d.achievedGoals.length > 0;
+                var gStr = hasG ? d.achievedGoals.map(function(g) { return esc(g.name) + ' (+' + g.points + ' pts)'; }).join(' || ') : '';
+                var dayLabel = String(d.dayNum).padStart(2, '0') + ' ' + d.monthShort + ' (' + d.weekdayShort + ')';
+                svgInner += '<g class="cursor-pointer group annual-point-pop" style="animation-delay:' + (idx * 12) + 'ms" data-annual-date="' + d.fullDate + '" data-day-label="' + esc(dayLabel) + '" data-points="' + d.points + '" data-goals-tooltip="' + gStr + '">';
+                svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="10" fill="transparent" />';
+                svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + (hasG ? '4.5' : (d.count > 0 ? '3.4' : '2.2')) + '" fill="' + (hasG ? '#10b981' : (d.count > 0 ? '#4f46e5' : '#cbd5e1')) + '" />';
+                if (d.points > 0 || hasG) {
+                  svgInner += '<text x="' + p.x + '" y="' + (p.y - 8) + '" text-anchor="middle" font-size="7.5" style="fill:#4338ca;font-weight:700">' + d.points + '</text>';
+                }
+                if (hasG) {
+                  svgInner += '<circle cx="' + p.x + '" cy="' + p.y + '" r="7.5" fill="none" stroke="#10b981" stroke-width="1.2" stroke-dasharray="2 1" />';
+                  svgInner += '<text x="' + p.x + '" y="' + (p.y - 17) + '" text-anchor="middle" style="fill:#10b981;font-size:11px;font-weight:900">★</text>';
+                  var sliceG = d.achievedGoals.slice(0, 2);
+                  var startY = p.y - 28 - (sliceG.length - 1) * 9;
+                  svgInner += '<text x="' + p.x + '" y="' + startY + '" text-anchor="middle" class="annual-goal-label" style="paint-order:stroke;stroke-linejoin:round;stroke:#fff;stroke-width:3px;fill:#059669;font-size:7.5px;font-weight:800;' + (labelsHidden ? 'display:none;' : '') + '">';
+                  sliceG.forEach(function(g, gi) {
+                    var gName = g.name.length > 13 ? g.name.slice(0, 11) + '…' : g.name;
+                    svgInner += '<tspan x="' + p.x + '" dy="' + (gi === 0 ? 0 : '9px') + '">' + esc(gName) + '</tspan>';
+                  });
+                  svgInner += '</text>';
+                }
+                svgInner += '<text x="' + p.x + '" y="' + (H - 13) + '" text-anchor="middle" font-size="8" style="fill:#64748b;font-family:monospace;font-weight:700">' + d.dayNum + '</text>';
+                svgInner += '</g>';
+              });
+
+              var dTable = '<table class="w-full text-left border-collapse annual-table-animate">' +
+                '<thead class="table-header-group"><tr class="bg-slate-900 text-white">' +
+                '<th class="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">Date</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Day</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Logs</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Yield Pts</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Target %</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Goals</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Debit</th>' +
+                '<th class="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Credit</th>' +
+                '<th class="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Net Flow</th>' +
+                '</tr></thead><tbody class="divide-y divide-slate-100 text-[8.5px] tabular-nums">';
+
+              days.forEach(function(d, idx) {
+                var hasG = d.achievedGoals && d.achievedGoals.length > 0;
+                var gStr = hasG ? d.achievedGoals.map(function(g) { return esc(g.name) + ' (+' + g.points + ' pts)'; }).join(' || ') : '';
+                var pct = d.points;
+                var effCls = pct >= 100 ? 'text-emerald-600' : pct >= 50 ? 'text-blue-600' : d.count > 0 ? 'text-slate-600' : 'text-slate-300';
+                var netCls = d.net < 0 ? 'text-red-600' : d.net > 0 ? 'text-emerald-600' : 'text-slate-400';
+                var dayLabel = String(d.dayNum).padStart(2, '0') + ' ' + d.monthShort + ' (' + d.weekdayShort + ')';
+                dTable += '<tr style="animation-delay:' + (idx * 10) + 'ms" data-annual-date="' + d.fullDate + '" data-day-label="' + esc(dayLabel) + '" data-points="' + d.points + '" data-goals-tooltip="' + gStr + '" class="cursor-pointer transition-colors hover:bg-indigo-50/50 ' + (d.count === 0 ? 'opacity-60' : '') + '">' +
+                  '<td class="px-2.5 py-1 font-bold text-slate-900">' + String(d.dayNum).padStart(2, '0') + ' ' + d.monthShort + '</td>' +
+                  '<td class="px-2 py-1 text-center text-slate-500 font-mono">' + d.weekdayShort + '</td>' +
+                  '<td class="px-2 py-1 text-center text-slate-700 font-medium">' + (d.count > 0 ? d.count : '—') + '</td>' +
+                  '<td class="px-2 py-1 text-right font-bold ' + (d.points > 0 ? 'text-slate-950' : d.points < 0 ? 'text-red-600' : 'text-slate-400') + '">' + fmtPts(d.points) + '</td>' +
+                  '<td class="px-2 py-1 text-center"><span class="font-semibold ' + effCls + '">' + pct + '%</span></td>' +
+                  '<td class="px-2 py-1 text-center font-semibold text-emerald-600">' + (hasG ? d.achievedGoals.length + ' ★' : '—') + '</td>' +
+                  '<td class="px-2 py-1 text-right text-red-600">' + (d.debit > 0 ? '-' + d.curr + fmtPts(d.debit) : '—') + '</td>' +
+                  '<td class="px-2 py-1 text-right text-emerald-600">' + (d.credit > 0 ? '+' + d.curr + fmtPts(d.credit) : '—') + '</td>' +
+                  '<td class="px-2.5 py-1 text-right font-bold ' + netCls + '">' + ((d.debit > 0 || d.credit > 0) ? (d.net < 0 ? '-' : '+') + d.curr + fmtPts(Math.abs(d.net)) : '—') + '</td>' +
+                  '</tr>';
+              });
+
+              var mNetCls = monthObj.net < 0 ? 'text-rose-300' : monthObj.net > 0 ? 'text-emerald-300' : 'text-slate-300';
+              dTable += '</tbody><tfoot><tr class="bg-slate-900 text-white text-[8.5px] font-bold tabular-nums">' +
+                '<td class="px-2.5 py-1.5 uppercase tracking-wider" colspan="2">' + esc(monthObj.fullName) + ' Total (' + monthObj.activeDays + '/' + monthObj.daysCount + ' Active)</td>' +
+                '<td class="px-2 py-1.5 text-center">' + monthObj.count + '</td>' +
+                '<td class="px-2 py-1.5 text-right">' + fmtPts(monthObj.points) + '</td>' +
+                '<td class="px-2 py-1.5 text-center">' + monthObj.pct.toFixed(1) + '%</td>' +
+                '<td class="px-2 py-1.5 text-center text-emerald-300">' + (monthObj.achievedGoals.length > 0 ? monthObj.achievedGoals.length + ' ★' : '—') + '</td>' +
+                '<td class="px-2 py-1.5 text-right text-rose-300">' + (monthObj.debit > 0 ? '-' + monthObj.curr + fmtPts(monthObj.debit) : '—') + '</td>' +
+                '<td class="px-2 py-1.5 text-right text-emerald-300">' + (monthObj.credit > 0 ? '+' + monthObj.curr + fmtPts(monthObj.credit) : '—') + '</td>' +
+                '<td class="px-2.5 py-1.5 text-right ' + mNetCls + '">' + ((monthObj.debit > 0 || monthObj.credit > 0) ? (monthObj.net < 0 ? '-' : '+') + monthObj.curr + fmtPts(Math.abs(monthObj.net)) : '—') + '</td>' +
+                '</tr></tfoot></table>';
+              tableWrap.innerHTML = dTable;
+            }
+
+            // Re-trigger SVG draw animation cleanly by forcing a fresh clone/reflow
+            svgEl.innerHTML = svgInner;
+            svgEl.classList.remove('annual-proj-reanim');
+            void svgEl.getBoundingClientRect();
+            svgEl.classList.add('annual-proj-reanim');
+          }
+
+          sel.addEventListener('change', function() {
+            renderProjection(sel.value);
+          });
+        })();
       </script>
     </body>
     </html>
@@ -1641,6 +2035,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 
     if (previousSearch) setSearchQuery(previousSearch);
     if (previousMonthFilter !== 'ALL') setMonthFilter(previousMonthFilter);
+    if (previousProjectionMonth !== 'ALL') setProjectionMonth(previousProjectionMonth);
 
     const fileName = `SoloDiary-Annual-${userName || 'User'}-${selectedYear}.html`;
 
@@ -1691,6 +2086,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       htmlDownloadFallback(htmlContent, fileName);
     }
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -1762,7 +2158,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       container.removeEventListener('touchstart', onTouchStart);
       container.removeEventListener('touchmove', onTouchMove);
     };
-  }, [isDesktop]);
+  }, [isDesktop, renderOriginal]);
 
   // Annual SVG Chart geometry (12 months)
   const chartMaxPoints = useMemo(() => {
@@ -1789,6 +2185,35 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
   }, [monthlySvgPoints]);
 
   const baselineY = svgHeight - svgPadBottom - (3000 * plotHeight) / chartMaxPoints;
+
+  // Selected month daily geometry (when projectionMonth !== 'ALL')
+  const selectedProjectionMonthMeta = useMemo(() => {
+    if (projectionMonth === 'ALL') return null;
+    return monthlyBreakdown.find(m => m.monthNum === projectionMonth) || null;
+  }, [projectionMonth, monthlyBreakdown]);
+
+  const selectedMonthDailyPoints = useMemo(() => {
+    if (projectionMonth === 'ALL') return [];
+    const days = allMonthsDailyData[projectionMonth] || [];
+    if (!days.length) return [];
+    const maxPts = Math.max(...days.map(d => d.points), 150);
+    const denom = Math.max(days.length - 1, 1);
+    return days.map((d, idx) => ({
+      ...d,
+      x: svgPadX + (idx * (svgWidth - svgPadX * 2)) / denom,
+      y: svgHeight - svgPadBottom - (d.points * plotHeight) / maxPts,
+      maxPts,
+    }));
+  }, [projectionMonth, allMonthsDailyData, plotHeight]);
+
+  const selectedMonthPolylineStr = useMemo(() => {
+    return selectedMonthDailyPoints.map(p => `${p.x},${p.y}`).join(' ');
+  }, [selectedMonthDailyPoints]);
+
+  const selectedMonthBaselineY = useMemo(() => {
+    const maxPts = selectedMonthDailyPoints[0]?.maxPts || 150;
+    return svgHeight - svgPadBottom - (100 * plotHeight) / maxPts;
+  }, [selectedMonthDailyPoints, plotHeight]);
 
   return (
     <>
@@ -1892,43 +2317,78 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
             <p className="text-[8px] sm:text-[10px] text-indigo-100 font-bold uppercase tracking-widest mt-0.5">
               {selectedYear} · Tap to View
             </p>
+            <div
+              onClick={e => e.stopPropagation()}
+              onKeyDown={e => e.stopPropagation()}
+              className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/55 border border-white/20 backdrop-blur-sm"
+            >
+              <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap">
+                Lite Preview
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isLitePreview}
+                aria-label="Toggle Lite Annual Preview"
+                onClick={e => {
+                  e.stopPropagation();
+                  setIsLitePreview(prev => !prev);
+                }}
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  isLitePreview ? 'bg-emerald-500' : 'bg-slate-500/70'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                    isLitePreview ? 'translate-x-3.5' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+              <span
+                className={`text-[7px] sm:text-[8px] font-black uppercase tracking-wider ${
+                  isLitePreview ? 'text-emerald-300' : 'text-slate-300'
+                }`}
+              >
+                {isLitePreview ? 'ON' : 'OFF'}
+              </span>
+            </div>
           </div>
 
           {/* Bottom Export Buttons directly on card */}
-          <div
-            onClick={e => e.stopPropagation()}
-            className="relative z-10 grid grid-cols-3 gap-1 sm:gap-2"
-          >
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handlePrintReport}
-              className="flex items-center justify-center gap-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>PDF</span>
-            </button>
+<div
+  onClick={e => e.stopPropagation()}
+  className="relative z-10 grid grid-cols-3 gap-1 sm:gap-2"
+>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handlePrintReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>PDF</span>
+  </button>
 
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handleWebReport}
-              className="flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'html' ? <Loader2 size={12} className="animate-spin" /> : <FileCode2 size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>HTML</span>
-            </button>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handleWebReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'html' ? <Loader2 size={12} className="animate-spin" /> : <FileCode2 size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>HTML</span>
+  </button>
 
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handleImageReport}
-              className="flex items-center justify-center gap-1 bg-pink-600 hover:bg-pink-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'png' ? <Loader2 size={12} className="animate-spin" /> : <ImageDown size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>PNG</span>
-            </button>
-          </div>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handleImageReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-pink-600 hover:bg-pink-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'png' ? <Loader2 size={12} className="animate-spin" /> : <ImageDown size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>PNG</span>
+  </button>
+</div>
         </div>
       )}
 
@@ -1945,23 +2405,55 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
           }
         >
           {isPreviewOpen && !isDesktop && (
-            <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 mb-3 shadow-sm no-print">
-              <div className="flex items-center gap-2">
-                <CalendarRange size={16} className="text-indigo-600" />
-                <span className="text-xs font-black uppercase tracking-tight text-slate-800 dark:text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 mb-3 shadow-sm no-print">
+              <div className="flex items-center gap-2 min-w-0">
+                <CalendarRange size={16} className="text-indigo-600 shrink-0" />
+                <span className="text-xs font-black uppercase tracking-tight text-slate-800 dark:text-white truncate">
                   Annual Report Preview · {selectedYear}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => onPreviewToggle?.()}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
-              >
-                <X size={13} />
-                <span>Close Preview</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    Lite Preview
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isLitePreview}
+                    aria-label="Toggle Lite Annual Preview"
+                    onClick={() => setIsLitePreview(prev => !prev)}
+                    className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                      isLitePreview ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                        isLitePreview ? 'translate-x-3.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                  <span
+                    className={`text-[9px] font-black uppercase ${
+                      isLitePreview ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {isLitePreview ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onPreviewToggle?.()}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                >
+                  <X size={13} />
+                  <span>Close Preview</span>
+                </button>
+              </div>
             </div>
           )}
+          {renderOriginal ? (
+          <>
           {/* PRINTABLE ANNUAL TRANSCRIPT AREA */}
           <div
             ref={printableReportRef}
@@ -2374,19 +2866,48 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
 
             {/* 4A. Annual Variance Projection Curve (stays neatly with Page 1 without blank gap) */}
             <div className="mb-5 print:mb-4 print-section">
-              <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 print:mb-2 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 print-heading-sticky">
-                <ChartLine size={16} strokeWidth={3} className="text-purple-600" />
-                Annual Variance Projection (Jan – Dec {selectedYear})
-              </h3>
+              <div className="flex items-center justify-between gap-2 mb-3 print:mb-2">
+                <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 print-heading-sticky m-0">
+                  <ChartLine size={16} strokeWidth={3} className="text-purple-600 shrink-0" />
+                  <span id="annual-projection-heading-text">
+                    {projectionMonth === 'ALL'
+                      ? `Annual Variance Projection (Jan – Dec ${selectedYear})`
+                      : `Variance Projection (${selectedProjectionMonthMeta?.fullName || ''} ${selectedYear})`}
+                  </span>
+                </h3>
+
+                <select
+                  id="annual-projection-month-select"
+                  value={projectionMonth}
+                  onChange={e => setProjectionMonth(e.target.value)}
+                  className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg border border-slate-300 bg-white text-slate-800 shadow-sm outline-none focus:border-indigo-500 cursor-pointer transition-colors"
+                  title="Filter projection graph & table by month"
+                >
+                  <option value="ALL">All Months</option>
+                  {MONTHS.map(m => (
+                    <option key={m.v} value={m.v}>
+                      {m.l}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="border border-slate-100 py-2.5 rounded-xl shadow-md bg-slate-50/50 relative">
                 <div className="flex items-center justify-between px-4 mb-2">
                   <ChartNetwork size={16} className="text-purple-400" />
-                  <span className="flex-1 text-[8px] pl-1 font-bold uppercase tracking-[0.3em] text-slate-400">
-                    12-Month Yield Curve ({selectedYear})
+                  <span
+                    id="annual-projection-subtitle"
+                    className="flex-1 text-[8px] pl-1 font-bold uppercase tracking-[0.3em] text-slate-400"
+                  >
+                    {projectionMonth === 'ALL'
+                      ? `12-Month Yield Curve (${selectedYear})`
+                      : `${selectedProjectionMonthMeta?.fullName || ''} ${selectedYear} Daily Yield Curve (${selectedMonthDailyPoints.length} Days)`}
                   </span>
-                  <div className="text-[7px] text-slate-100 uppercase tracking-widest bg-slate-600/70 px-2 py-0.5 rounded-full mr-2">
-                    Monthly Target ~3,000 Pts
+                  <div
+                    id="annual-projection-target-badge"
+                    className="text-[7px] text-slate-100 uppercase tracking-widest bg-slate-600/70 px-2 py-0.5 rounded-full mr-2"
+                  >
+                    {projectionMonth === 'ALL' ? 'Monthly Target ~3,000 Pts' : 'Daily Target ~100 Pts'}
                   </div>
                   <button
                     type="button"
@@ -2402,9 +2923,14 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                   </button>
                 </div>
 
-                {/* 12-Month LineGraph SVG */}
-                <div className="annual-linegraph-container w-full px-2">
-                  <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto">
+                {/* Animated LineGraph SVG (12-Month or Selected Month Daily) */}
+                <div className={`annual-linegraph-container w-full px-2 ${showLabels ? '' : 'annual-goal-labels-hidden'}`}>
+                  <svg
+                    id="annual-projection-svg"
+                    key={`proj-svg-${selectedYear}-${projectionMonth}`}
+                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                    className="w-full h-auto"
+                  >
                     <defs>
                       <linearGradient id="annualLineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                         <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.24" />
@@ -2412,7 +2938,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                       </linearGradient>
                     </defs>
 
-                    {/* Reference horizontal gridlines */}
+                    {/* Reference horizontal gridline */}
                     <line
                       x1={svgPadX}
                       y1={svgHeight - svgPadBottom}
@@ -2421,267 +2947,597 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                       stroke="#cbd5e1"
                       strokeWidth="1"
                     />
-                    <line
-                      x1={svgPadX}
-                      y1={baselineY}
-                      x2={svgWidth - svgPadX}
-                      y2={baselineY}
-                      stroke="#94a3b8"
-                      strokeWidth="1"
-                      strokeDasharray="4 4"
-                      opacity="0.55"
-                    />
 
-                    {/* Area fill */}
-                    <path
-                      d={`M ${svgPadX},${svgHeight - svgPadBottom} L ${polylineStr} L ${svgWidth - svgPadX},${svgHeight - svgPadBottom} Z`}
-                      fill="url(#annualLineGrad)"
-                    />
+                    {projectionMonth === 'ALL' ? (
+                      <>
+                        <line
+                          x1={svgPadX}
+                          y1={baselineY}
+                          x2={svgWidth - svgPadX}
+                          y2={baselineY}
+                          stroke="#94a3b8"
+                          strokeWidth="1"
+                          strokeDasharray="4 4"
+                          opacity="0.55"
+                        />
 
-                    {/* Curve */}
-                    <polyline
-                      fill="none"
-                      stroke="#4f46e5"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      points={polylineStr}
-                    />
+                        {/* Area fill */}
+                        <path
+                          className="annual-area-fade"
+                          d={`M ${svgPadX},${svgHeight - svgPadBottom} L ${polylineStr} L ${svgWidth - svgPadX},${svgHeight - svgPadBottom} Z`}
+                          fill="url(#annualLineGrad)"
+                        />
 
-                    {/* Month Points */}
-                    {monthlySvgPoints.map(p => {
-                      const hasGoals = p.achievedGoals.length > 0;
-                      const goalsTooltipStr = hasGoals
-                        ? p.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
-                        : '';
-                      return (
-                        <g
-                          key={p.monthNum}
-                          data-annual-month-jump={p.monthNum}
-                          data-day-label={`${p.fullName} ${selectedYear}`}
-                          data-points={p.points}
-                          data-goals-tooltip={goalsTooltipStr}
-                          onClick={() => scrollToMonthInLedger(p.monthNum)}
-                          onMouseEnter={e => {
-                            if (!hasGoals) return;
-                            setHoverTooltip({
-                              x: e.clientX,
-                              y: e.clientY,
-                              title: `${p.fullName} ${selectedYear}`,
-                              points: p.points,
-                              goals: p.achievedGoals,
-                            });
-                          }}
-                          onMouseMove={e => {
-                            if (!hasGoals) return;
-                            setHoverTooltip(prev =>
-                              prev
-                                ? { ...prev, x: e.clientX, y: e.clientY }
-                                : {
-                                    x: e.clientX,
-                                    y: e.clientY,
-                                    title: `${p.fullName} ${selectedYear}`,
-                                    points: p.points,
-                                    goals: p.achievedGoals,
-                                  }
-                            );
-                          }}
-                          onMouseLeave={() => {
-                            if (hasGoals) setHoverTooltip(null);
-                          }}
-                          className="cursor-pointer group"
-                        >
-                          <circle cx={p.x} cy={p.y} r="13" fill="transparent" />
-                          <circle cx={p.x} cy={p.y} r="4.5" fill={hasGoals ? '#10b981' : '#4f46e5'} />
-                          <text
-                            x={p.x}
-                            y={p.y - 10}
-                            textAnchor="middle"
-                            fontSize="9"
-                            className="fill-indigo-700 font-bold"
-                          >
-                            {p.points}
-                          </text>
+                        {/* Curve */}
+                        <polyline
+                          className="annual-curve-draw"
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={polylineStr}
+                        />
 
-                          {hasGoals && (
-                            <g>
-                              <circle
-                                cx={p.x}
-                                cy={p.y}
-                                r="8"
-                                fill="none"
-                                stroke="#10b981"
-                                strokeWidth="1.2"
-                                strokeDasharray="2 1"
-                              />
-                              <text x={p.x} y={p.y - 20} textAnchor="middle" className="fill-emerald-500 text-[13px] font-black">
-                                ★
+                        {/* Month Points */}
+                        {monthlySvgPoints.map((p, idx) => {
+                          const hasGoals = p.achievedGoals.length > 0;
+                          const goalsTooltipStr = hasGoals
+                            ? p.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+                            : '';
+                          return (
+                            <g
+                              key={p.monthNum}
+                              data-annual-month-jump={p.monthNum}
+                              data-day-label={`${p.fullName} ${selectedYear}`}
+                              data-points={p.points}
+                              data-goals-tooltip={goalsTooltipStr}
+                              onClick={() => scrollToMonthInLedger(p.monthNum)}
+                              onMouseEnter={e => {
+                                if (!hasGoals) return;
+                                setHoverTooltip({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  title: `${p.fullName} ${selectedYear}`,
+                                  points: p.points,
+                                  goals: p.achievedGoals,
+                                });
+                              }}
+                              onMouseMove={e => {
+                                if (!hasGoals) return;
+                                setHoverTooltip(prev =>
+                                  prev
+                                    ? { ...prev, x: e.clientX, y: e.clientY }
+                                    : {
+                                        x: e.clientX,
+                                        y: e.clientY,
+                                        title: `${p.fullName} ${selectedYear}`,
+                                        points: p.points,
+                                        goals: p.achievedGoals,
+                                      }
+                                );
+                              }}
+                              onMouseLeave={() => {
+                                if (hasGoals) setHoverTooltip(null);
+                              }}
+                              style={{ animationDelay: `${idx * 25}ms` }}
+                              className="cursor-pointer group annual-point-pop"
+                            >
+                              <circle cx={p.x} cy={p.y} r="13" fill="transparent" />
+                              <circle cx={p.x} cy={p.y} r="4.5" fill={hasGoals ? '#10b981' : '#4f46e5'} />
+                              <text
+                                x={p.x}
+                                y={p.y - 10}
+                                textAnchor="middle"
+                                fontSize="9"
+                                className="fill-indigo-700 font-bold"
+                              >
+                                {p.points}
                               </text>
-                              {showLabels && (
+
+                              {hasGoals && (
+                                <g>
+                                  <circle
+                                    cx={p.x}
+                                    cy={p.y}
+                                    r="8"
+                                    fill="none"
+                                    stroke="#10b981"
+                                    strokeWidth="1.2"
+                                    strokeDasharray="2 1"
+                                  />
+                                  <text x={p.x} y={p.y - 20} textAnchor="middle" className="fill-emerald-500 text-[13px] font-black">
+                                    ★
+                                  </text>
+                                  {showLabels && (
+                                    <text
+                                      x={p.x}
+                                      y={p.y - 32 - (Math.min(p.achievedGoals.length, 2) - 1) * 10}
+                                      textAnchor="middle"
+                                      style={{ paintOrder: 'stroke', strokeLinejoin: 'round', stroke: 'white', strokeWidth: '3px' }}
+                                      className="annual-goal-label fill-emerald-600 text-[8.5px] font-extrabold"
+                                    >
+                                      {p.achievedGoals.slice(0, 2).map((g, gi) => (
+                                        <tspan key={g.id || gi} x={p.x} dy={gi === 0 ? 0 : '10px'}>
+                                          {g.name.length > 14 ? `${g.name.slice(0, 12)}…` : g.name}
+                                        </tspan>
+                                      ))}
+                                    </text>
+                                  )}
+                                </g>
+                              )}
+
+                              <text
+                                x={p.x}
+                                y={svgHeight - 13}
+                                textAnchor="middle"
+                                fontSize="9.5"
+                                className="fill-slate-500 font-mono font-bold"
+                              >
+                                {p.shortName}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <>
+                        <line
+                          x1={svgPadX}
+                          y1={selectedMonthBaselineY}
+                          x2={svgWidth - svgPadX}
+                          y2={selectedMonthBaselineY}
+                          stroke="#94a3b8"
+                          strokeWidth="1"
+                          strokeDasharray="4 4"
+                          opacity="0.55"
+                        />
+
+                        {/* Area fill */}
+                        <path
+                          className="annual-area-fade"
+                          d={`M ${svgPadX},${svgHeight - svgPadBottom} L ${selectedMonthPolylineStr} L ${svgWidth - svgPadX},${svgHeight - svgPadBottom} Z`}
+                          fill="url(#annualLineGrad)"
+                        />
+
+                        {/* Daily Curve */}
+                        <polyline
+                          className="annual-curve-draw"
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth="2.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={selectedMonthPolylineStr}
+                        />
+
+                        {/* Daily Points */}
+                        {selectedMonthDailyPoints.map((d, idx) => {
+                          const hasGoals = d.achievedGoals.length > 0;
+                          const goalsTooltipStr = hasGoals
+                            ? d.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+                            : '';
+                          const dayLabel = `${String(d.dayNum).padStart(2, '0')} ${d.monthShort} (${d.weekdayShort})`;
+                          return (
+                            <g
+                              key={d.fullDate}
+                              data-annual-date={d.fullDate}
+                              data-day-label={dayLabel}
+                              data-points={d.points}
+                              data-goals-tooltip={goalsTooltipStr}
+                              onClick={() => scrollToDateInLedger(d.fullDate)}
+                              onMouseEnter={e => {
+                                if (!hasGoals) return;
+                                setHoverTooltip({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  title: dayLabel,
+                                  points: d.points,
+                                  goals: d.achievedGoals.map(g => ({
+                                    id: g.id,
+                                    name: g.name,
+                                    points: g.points,
+                                    code: '',
+                                    deadlineMonth: projectionMonth,
+                                    deadlineYear: yearNum,
+                                  })),
+                                });
+                              }}
+                              onMouseMove={e => {
+                                if (!hasGoals) return;
+                                setHoverTooltip(prev => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+                              }}
+                              onMouseLeave={() => {
+                                if (hasGoals) setHoverTooltip(null);
+                              }}
+                              style={{ animationDelay: `${idx * 12}ms` }}
+                              className="cursor-pointer group annual-point-pop"
+                            >
+                              <circle cx={d.x} cy={d.y} r="10" fill="transparent" />
+                              <circle
+                                cx={d.x}
+                                cy={d.y}
+                                r={hasGoals ? '4.5' : d.count > 0 ? '3.4' : '2.2'}
+                                fill={hasGoals ? '#10b981' : d.count > 0 ? '#4f46e5' : '#cbd5e1'}
+                              />
+                              {(d.points > 0 || hasGoals) && (
                                 <text
-                                  x={p.x}
-                                  y={p.y - 32 - (Math.min(p.achievedGoals.length, 2) - 1) * 10}
+                                  x={d.x}
+                                  y={d.y - 8}
                                   textAnchor="middle"
-                                  style={{ paintOrder: 'stroke', strokeLinejoin: 'round', stroke: 'white', strokeWidth: '3px' }}
-                                  className="annual-goal-label fill-emerald-600 text-[8.5px] font-extrabold"
+                                  fontSize="7.5"
+                                  className="fill-indigo-700 font-bold"
                                 >
-                                  {p.achievedGoals.slice(0, 2).map((g, gi) => (
-                                    <tspan key={g.id || gi} x={p.x} dy={gi === 0 ? 0 : '10px'}>
-                                      {g.name.length > 14 ? `${g.name.slice(0, 12)}…` : g.name}
-                                    </tspan>
-                                  ))}
+                                  {d.points}
                                 </text>
                               )}
-                            </g>
-                          )}
 
-                          <text
-                            x={p.x}
-                            y={svgHeight - 13}
-                            textAnchor="middle"
-                            fontSize="9.5"
-                            className="fill-slate-500 font-mono font-bold"
-                          >
-                            {p.shortName}
-                          </text>
-                        </g>
-                      );
-                    })}
+                              {hasGoals && (
+                                <g>
+                                  <circle
+                                    cx={d.x}
+                                    cy={d.y}
+                                    r="7.5"
+                                    fill="none"
+                                    stroke="#10b981"
+                                    strokeWidth="1.2"
+                                    strokeDasharray="2 1"
+                                  />
+                                  <text x={d.x} y={d.y - 17} textAnchor="middle" className="fill-emerald-500 text-[11px] font-black">
+                                    ★
+                                  </text>
+                                  {showLabels && (
+                                    <text
+                                      x={d.x}
+                                      y={d.y - 28 - (Math.min(d.achievedGoals.length, 2) - 1) * 9}
+                                      textAnchor="middle"
+                                      style={{ paintOrder: 'stroke', strokeLinejoin: 'round', stroke: 'white', strokeWidth: '3px' }}
+                                      className="annual-goal-label fill-emerald-600 text-[7.5px] font-extrabold"
+                                    >
+                                      {d.achievedGoals.slice(0, 2).map((g, gi) => (
+                                        <tspan key={g.id || gi} x={d.x} dy={gi === 0 ? 0 : '9px'}>
+                                          {g.name.length > 13 ? `${g.name.slice(0, 11)}…` : g.name}
+                                        </tspan>
+                                      ))}
+                                    </text>
+                                  )}
+                                </g>
+                              )}
+
+                              <text
+                                x={d.x}
+                                y={svgHeight - 13}
+                                textAnchor="middle"
+                                fontSize="8"
+                                className="fill-slate-500 font-mono font-bold"
+                              >
+                                {d.dayNum}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    )}
                   </svg>
                 </div>
               </div>
             </div>
 
-            {/* 4B. 12-Month Breakdown Table (Self-contained balanced block for clean pagination) */}
+            {/* 4B. Dynamic Breakdown Table (12-Month Breakdown for ALL, or Selected Month Daily Graph Data) */}
             <div className="mb-7 print:mb-4">
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
-                <table className="w-full text-left border-collapse">
-                  <thead className="table-header-group">
-                    <tr className="bg-slate-900 text-white">
-                      <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">
-                        Month
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
-                        Active
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
-                        Logs
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
-                        Yield Pts
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
-                        Efficiency
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
-                        Goals
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
-                        Debit
-                      </th>
-                      <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
-                        Credit
-                      </th>
-                      <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
-                        Net Flow
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-[8.5px] tabular-nums">
-                    {monthlyBreakdown.map(m => {
-                      const curr = getCurrencySymbol(getAggregateCurrencyDisplay(m.entries));
-                      const hasGoals = m.achievedGoals.length > 0;
-                      const goalsTooltipStr = hasGoals
-                        ? m.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
-                        : '';
-                      return (
-                        <tr
-                          key={m.monthNum}
-                          data-annual-month-jump={m.monthNum}
-                          data-day-label={`${m.fullName} ${selectedYear}`}
-                          data-points={m.points}
-                          data-goals-tooltip={goalsTooltipStr}
-                          onClick={() => scrollToMonthInLedger(m.monthNum)}
-                          onMouseEnter={e => {
-                            if (!hasGoals) return;
-                            setHoverTooltip({
-                              x: e.clientX,
-                              y: e.clientY,
-                              title: `${m.fullName} ${selectedYear}`,
-                              points: m.points,
-                              goals: m.achievedGoals,
-                            });
-                          }}
-                          onMouseMove={e => {
-                            if (!hasGoals) return;
-                            setHoverTooltip(prev =>
-                              prev
-                                ? { ...prev, x: e.clientX, y: e.clientY }
-                                : {
-                                    x: e.clientX,
-                                    y: e.clientY,
-                                    title: `${m.fullName} ${selectedYear}`,
-                                    points: m.points,
-                                    goals: m.achievedGoals,
-                                  }
-                            );
-                          }}
-                          onMouseLeave={() => {
-                            if (hasGoals) setHoverTooltip(null);
-                          }}
-                          className={`cursor-pointer transition-colors hover:bg-indigo-50/50 ${
-                            focusedMonth === m.monthNum ? 'bg-blue-50' : ''
-                          }`}
-                        >
-                          <td className="px-2.5 py-1 font-bold text-slate-900">
-                            {m.fullName}
-                          </td>
-                          <td className="px-2 py-1 text-center text-slate-600">
-                            {m.activeDays}/{m.daysCount}
-                          </td>
-                          <td className="px-2 py-1 text-center text-slate-700 font-medium">{m.count}</td>
-                          <td className="px-2 py-1 text-right font-bold text-slate-950">
-                            {m.points.toLocaleString()}
-                          </td>
-                          <td className="px-2 py-1 text-center">
-                            <span
-                              className={`font-semibold ${
-                                m.pct >= 80
-                                  ? 'text-emerald-600'
-                                  : m.pct >= 40
-                                    ? 'text-blue-600'
-                                    : 'text-slate-500'
-                              }`}
-                            >
-                              {m.pct.toFixed(1)}%
-                            </span>
-                          </td>
-                          <td
-                            className="px-2 py-1 text-center font-semibold text-emerald-600"
-                            title={hasGoals ? `Goals: ${m.achievedGoals.map(g => `${g.name} (+${g.points})`).join(', ')}` : undefined}
-                          >
-                            {hasGoals ? `${m.achievedGoals.length} ★` : '—'}
-                          </td>
-                          <td className="px-2 py-1 text-right text-red-600">
-                            {m.debit > 0 ? `-${curr}${m.debit.toLocaleString()}` : '—'}
-                          </td>
-                          <td className="px-2 py-1 text-right text-emerald-600">
-                            {m.credit > 0 ? `+${curr}${m.credit.toLocaleString()}` : '—'}
-                          </td>
-                          <td
-                            className={`px-2.5 py-1 text-right font-bold ${
-                              m.net < 0 ? 'text-red-600' : m.net > 0 ? 'text-emerald-600' : 'text-slate-400'
+              <div
+                id="annual-projection-table-wrapper"
+                className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm"
+              >
+                {projectionMonth === 'ALL' ? (
+                  <table key={`proj-tbl-all-${selectedYear}`} className="w-full text-left border-collapse annual-table-animate">
+                    <thead className="table-header-group">
+                      <tr className="bg-slate-900 text-white">
+                        <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">
+                          Month
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Active
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Logs
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Yield Pts
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Efficiency
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Goals
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Debit
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Credit
+                        </th>
+                        <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Net Flow
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[8.5px] tabular-nums">
+                      {monthlyBreakdown.map((m, idx) => {
+                        const curr = getCurrencySymbol(getAggregateCurrencyDisplay(m.entries));
+                        const hasGoals = m.achievedGoals.length > 0;
+                        const goalsTooltipStr = hasGoals
+                          ? m.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+                          : '';
+                        return (
+                          <tr
+                            key={m.monthNum}
+                            style={{ animationDelay: `${idx * 22}ms` }}
+                            data-annual-month-jump={m.monthNum}
+                            data-day-label={`${m.fullName} ${selectedYear}`}
+                            data-points={m.points}
+                            data-goals-tooltip={goalsTooltipStr}
+                            onClick={() => scrollToMonthInLedger(m.monthNum)}
+                            onMouseEnter={e => {
+                              if (!hasGoals) return;
+                              setHoverTooltip({
+                                x: e.clientX,
+                                y: e.clientY,
+                                title: `${m.fullName} ${selectedYear}`,
+                                points: m.points,
+                                goals: m.achievedGoals,
+                              });
+                            }}
+                            onMouseMove={e => {
+                              if (!hasGoals) return;
+                              setHoverTooltip(prev =>
+                                prev
+                                  ? { ...prev, x: e.clientX, y: e.clientY }
+                                  : {
+                                      x: e.clientX,
+                                      y: e.clientY,
+                                      title: `${m.fullName} ${selectedYear}`,
+                                      points: m.points,
+                                      goals: m.achievedGoals,
+                                    }
+                              );
+                            }}
+                            onMouseLeave={() => {
+                              if (hasGoals) setHoverTooltip(null);
+                            }}
+                            className={`cursor-pointer transition-colors hover:bg-indigo-50/50 ${
+                              focusedMonth === m.monthNum ? 'bg-blue-50' : ''
                             }`}
                           >
-                            {m.debit > 0 || m.credit > 0
-                              ? `${m.net < 0 ? '-' : '+'}${curr}${Math.abs(m.net).toLocaleString()}`
-                              : '—'}
-                          </td>
-                        </tr>
+                            <td className="px-2.5 py-1 font-bold text-slate-900">
+                              {m.fullName}
+                            </td>
+                            <td className="px-2 py-1 text-center text-slate-600">
+                              {m.activeDays}/{m.daysCount}
+                            </td>
+                            <td className="px-2 py-1 text-center text-slate-700 font-medium">{m.count}</td>
+                            <td className="px-2 py-1 text-right font-bold text-slate-950">
+                              {m.points.toLocaleString()}
+                            </td>
+                            <td className="px-2 py-1 text-center">
+                              <span
+                                className={`font-semibold ${
+                                  m.pct >= 80
+                                    ? 'text-emerald-600'
+                                    : m.pct >= 40
+                                      ? 'text-blue-600'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                {m.pct.toFixed(1)}%
+                              </span>
+                            </td>
+                            <td
+                              className="px-2 py-1 text-center font-semibold text-emerald-600"
+                              title={hasGoals ? `Goals: ${m.achievedGoals.map(g => `${g.name} (+${g.points})`).join(', ')}` : undefined}
+                            >
+                              {hasGoals ? `${m.achievedGoals.length} ★` : '—'}
+                            </td>
+                            <td className="px-2 py-1 text-right text-red-600">
+                              {m.debit > 0 ? `-${curr}${m.debit.toLocaleString()}` : '—'}
+                            </td>
+                            <td className="px-2 py-1 text-right text-emerald-600">
+                              {m.credit > 0 ? `+${curr}${m.credit.toLocaleString()}` : '—'}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1 text-right font-bold ${
+                                m.net < 0 ? 'text-red-600' : m.net > 0 ? 'text-emerald-600' : 'text-slate-400'
+                              }`}
+                            >
+                              {m.debit > 0 || m.credit > 0
+                                ? `${m.net < 0 ? '-' : '+'}${curr}${Math.abs(m.net).toLocaleString()}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table key={`proj-tbl-${selectedYear}-${projectionMonth}`} className="w-full text-left border-collapse annual-table-animate">
+                    <thead className="table-header-group">
+                      <tr className="bg-slate-900 text-white">
+                        <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">
+                          Date
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Day
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Logs
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Yield Pts
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Target %
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                          Goals
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Debit
+                        </th>
+                        <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Credit
+                        </th>
+                        <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                          Net Flow
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[8.5px] tabular-nums">
+                      {selectedMonthDailyPoints.map((d, idx) => {
+                        const hasGoals = d.achievedGoals.length > 0;
+                        const goalsTooltipStr = hasGoals
+                          ? d.achievedGoals.map(g => `${g.name} (+${g.points} pts)`).join(' || ')
+                          : '';
+                        const dayLabel = `${String(d.dayNum).padStart(2, '0')} ${d.monthShort} (${d.weekdayShort})`;
+                        return (
+                          <tr
+                            key={d.fullDate}
+                            style={{ animationDelay: `${idx * 10}ms` }}
+                            data-annual-date={d.fullDate}
+                            data-day-label={dayLabel}
+                            data-points={d.points}
+                            data-goals-tooltip={goalsTooltipStr}
+                            onClick={() => scrollToDateInLedger(d.fullDate)}
+                            onMouseEnter={e => {
+                              if (!hasGoals) return;
+                              setHoverTooltip({
+                                x: e.clientX,
+                                y: e.clientY,
+                                title: dayLabel,
+                                points: d.points,
+                                goals: d.achievedGoals.map(g => ({
+                                  id: g.id,
+                                  name: g.name,
+                                  points: g.points,
+                                  code: '',
+                                  deadlineMonth: projectionMonth,
+                                  deadlineYear: yearNum,
+                                })),
+                              });
+                            }}
+                            onMouseMove={e => {
+                              if (!hasGoals) return;
+                              setHoverTooltip(prev => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+                            }}
+                            onMouseLeave={() => {
+                              if (hasGoals) setHoverTooltip(null);
+                            }}
+                            className={`cursor-pointer transition-colors hover:bg-indigo-50/50 ${
+                              d.count === 0 ? 'opacity-60' : ''
+                            }`}
+                          >
+                            <td className="px-2.5 py-1 font-bold text-slate-900">
+                              {String(d.dayNum).padStart(2, '0')} {d.monthShort}
+                            </td>
+                            <td className="px-2 py-1 text-center text-slate-500 font-mono">
+                              {d.weekdayShort}
+                            </td>
+                            <td className="px-2 py-1 text-center text-slate-700 font-medium">
+                              {d.count > 0 ? d.count : '—'}
+                            </td>
+                            <td
+                              className={`px-2 py-1 text-right font-bold ${
+                                d.points > 0 ? 'text-slate-950' : d.points < 0 ? 'text-red-600' : 'text-slate-400'
+                              }`}
+                            >
+                              {d.points.toLocaleString()}
+                            </td>
+                            <td className="px-2 py-1 text-center">
+                              <span
+                                className={`font-semibold ${
+                                  d.points >= 100
+                                    ? 'text-emerald-600'
+                                    : d.points >= 50
+                                      ? 'text-blue-600'
+                                      : d.count > 0
+                                        ? 'text-slate-600'
+                                        : 'text-slate-300'
+                                }`}
+                              >
+                                {d.points}%
+                              </span>
+                            </td>
+                            <td className="px-2 py-1 text-center font-semibold text-emerald-600">
+                              {hasGoals ? `${d.achievedGoals.length} ★` : '—'}
+                            </td>
+                            <td className="px-2 py-1 text-right text-red-600">
+                              {d.debit > 0 ? `-${d.curr}${d.debit.toLocaleString()}` : '—'}
+                            </td>
+                            <td className="px-2 py-1 text-right text-emerald-600">
+                              {d.credit > 0 ? `+${d.curr}${d.credit.toLocaleString()}` : '—'}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1 text-right font-bold ${
+                                d.net < 0 ? 'text-red-600' : d.net > 0 ? 'text-emerald-600' : 'text-slate-400'
+                              }`}
+                            >
+                              {d.debit > 0 || d.credit > 0
+                                ? `${d.net < 0 ? '-' : '+'}${d.curr}${Math.abs(d.net).toLocaleString()}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    {selectedProjectionMonthMeta && (() => {
+                      const mCurr = getCurrencySymbol(getAggregateCurrencyDisplay(selectedProjectionMonthMeta.entries));
+                      return (
+                        <tfoot>
+                          <tr className="bg-slate-900 text-white text-[8.5px] font-bold tabular-nums">
+                            <td className="px-2.5 py-1.5 uppercase tracking-wider" colSpan={2}>
+                              {selectedProjectionMonthMeta.fullName} Total ({selectedProjectionMonthMeta.activeDays}/
+                              {selectedProjectionMonthMeta.daysCount} Active)
+                            </td>
+                            <td className="px-2 py-1.5 text-center">{selectedProjectionMonthMeta.count}</td>
+                            <td className="px-2 py-1.5 text-right">
+                              {selectedProjectionMonthMeta.points.toLocaleString()}
+                            </td>
+                            <td className="px-2 py-1.5 text-center">
+                              {selectedProjectionMonthMeta.pct.toFixed(1)}%
+                            </td>
+                            <td className="px-2 py-1.5 text-center text-emerald-300">
+                              {selectedProjectionMonthMeta.achievedGoals.length > 0
+                                ? `${selectedProjectionMonthMeta.achievedGoals.length} ★`
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-rose-300">
+                              {selectedProjectionMonthMeta.debit > 0
+                                ? `-${mCurr}${selectedProjectionMonthMeta.debit.toLocaleString()}`
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-emerald-300">
+                              {selectedProjectionMonthMeta.credit > 0
+                                ? `+${mCurr}${selectedProjectionMonthMeta.credit.toLocaleString()}`
+                                : '—'}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1.5 text-right ${
+                                selectedProjectionMonthMeta.net < 0
+                                  ? 'text-rose-300'
+                                  : selectedProjectionMonthMeta.net > 0
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-300'
+                              }`}
+                            >
+                              {selectedProjectionMonthMeta.debit > 0 || selectedProjectionMonthMeta.credit > 0
+                                ? `${selectedProjectionMonthMeta.net < 0 ? '-' : '+'}${mCurr}${Math.abs(selectedProjectionMonthMeta.net).toLocaleString()}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        </tfoot>
                       );
-                    })}
-                  </tbody>
-                </table>
+                    })()}
+                  </table>
+                )}
               </div>
             </div>
 
@@ -3323,7 +4179,7 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           title={`Open link: ${e.attachment}`}
-                                          className="qr-hover-link group/qr relative inline-flex items-center justify-center overflow-hidden active:opacity-50 transition-opacity"
+                                          className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50 transition-opacity"
                                         >
                                           <QRCodeSVG value={e.attachment} size={qrSize} level="M" />
                                           <span className="qr-hover-overlay absolute inset-0 bg-slate-950/70 text-sky-400 flex items-center justify-center opacity-0 group-hover/qr:opacity-100 transition-opacity duration-150 pointer-events-none no-print">
@@ -3403,13 +4259,13 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
               </div>
 
               <div className="flex flex-col items-center gap-1 shrink-0">
-                <div className="p-1 flex items-center justify-center bg-white border border-slate-200 rounded-sm shadow-sm">
+                <div className="qr-frame p-1 flex items-center justify-center bg-white border border-slate-200 rounded-none shadow-sm">
                   <a
                     href="https://solo-diary-khaki.vercel.app/"
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Visit SoloDiary website"
-                    className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded overflow-hidden active:opacity-50 transition-opacity"
+                    className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50 transition-opacity"
                   >
                     <QRCodeSVG
                       value="https://solo-diary-khaki.vercel.app/"
@@ -3442,6 +4298,1191 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
               <span className="text-blue-300">Raj Prajapati</span>
             </span>
           </div>
+          </>
+          ) : (
+            (() => {
+              const yearCurr = getCurrencySymbol(getAggregateCurrencyDisplay(currentYearEntries));
+              const LITE_LOG_LIMIT = 60;
+              const flatEntries = liteShowAllLogs ? currentYearEntries : currentYearEntries.slice(0, LITE_LOG_LIMIT);
+              const grouped: Record<string, ActivityEntry[]> = {};
+              flatEntries.forEach(e => {
+                const k = e.fromDate || e.toDate;
+                if (!grouped[k]) grouped[k] = [];
+                grouped[k].push(e);
+              });
+              const dateKeys = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
+              const hasMore = !liteShowAllLogs && currentYearEntries.length > LITE_LOG_LIMIT;
+              return (
+                <div
+                  ref={printableReportRef}
+                  id="lite-annual-preview"
+                  className="antialiased font-medium bg-white p-10 text-slate-900 min-h-[297mm] w-[210mm] flex flex-col mx-auto shadow-lg border border-slate-100 overflow-hidden"
+                >
+                  {/* 1. Document Header (Matches Original) */}
+                  <div className="flex justify-between items-start border-b-[3px] border-slate-950 pb-4 mb-6">
+                    <div className="flex items-center gap-2.5 p-2 bg-white rounded-lg shadow-sm border border-slate-200">
+                      <div className="w-12 h-12 bg-slate-950 flex items-center justify-center rounded-full shadow-lg border-2 border-slate-200 overflow-hidden">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 100 100"
+                          width="100%"
+                          height="100%"
+                          className="w-full h-full object-cover"
+                        >
+                          <rect width="100" height="100" fill={getAvatarColor(userName)} />
+                          <text
+                            x="50%"
+                            y="50%"
+                            fontFamily="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+                            fontSize="44"
+                            fontWeight="500"
+                            fill="#ffffff"
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            letterSpacing="1"
+                          >
+                            {getUserInitials(userName)}
+                          </text>
+                        </svg>
+                      </div>
+
+                      <div className="text-left space-y-0.5">
+                        <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-900">
+                          PRINCIPAL: {userName.toUpperCase()}
+                        </p>
+                        <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-emerald-600">
+                          ANNUAL: {selectedYear} (JAN – DEC)
+                        </p>
+                        <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-indigo-600">
+                          STATUS: {rankSpaceName}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-right">
+                      <div>
+                        <h1 className="text-2xl font-semibold tracking-tighter leading-none mb-0.5">SOLODIARY</h1>
+                        <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-[0.2em]">
+                          <span className="text-blue-500">Think.</span>{' '}
+                          <span className="text-green-500">Write.</span>{' '}
+                          <span className="text-pink-500">Grow.</span>
+                        </p>
+                        <p className="text-[7px] font-semibold text-slate-400 uppercase tracking-[0.2em]">
+                          Annual Chronicle • Year {selectedYear}
+                        </p>
+                      </div>
+                      <div
+                        className="w-[55px] h-[55px] bg-slate-950 flex items-center justify-center rounded-full shadow-lg border-2 border-slate-200 overflow-hidden [&>svg]:w-full [&>svg]:h-full [&>svg]:object-cover"
+                        dangerouslySetInnerHTML={{ __html: cleanSolodiarySvg }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 2. Annual Executive Overview + 4-Box Highlight Strip (Matches Original, zero transitions) */}
+                  <div className="mb-7">
+                    <div className="flex justify-between items-end mb-4">
+                      <div className="space-y-0.5">
+                        <p className="text-base font-semibold text-slate-900 uppercase tracking-widest flex items-center gap-2">
+                          Annual ({selectedYear}) Overview
+                          <TrendingUp size={16} className="text-indigo-600" />
+                        </p>
+                        <h3 className="text-4xl font-semibold text-slate-900 leading-none tracking-tighter tabular-nums">
+                          {userYearPoints.toLocaleString()} /{' '}
+                          <span className="font-black text-slate-300">{annualTargetBase.toLocaleString()}</span>
+                        </h3>
+                        <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-[0.1em]">
+                          Annual Points Earned <span className="text-black font-black">vs</span> {totalYearDays}-Day
+                          Baseline
+                        </p>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <div className="shadow-sm bg-slate-950 text-white px-5 py-3.5 rounded-xl flex flex-col items-center justify-center min-w-[92px]">
+                          <span className="text-2xl font-semibold leading-none tabular-nums">
+                            {yearProgressPct.toFixed(1)}%
+                          </span>
+                          <span className="text-[8px] uppercase font-semibold opacity-60 mt-1 tracking-widest">
+                            Efficiency
+                          </span>
+                        </div>
+                        <div className="shadow-sm border-[2px] border-slate-950 text-slate-950 px-5 py-3.5 rounded-xl flex flex-col items-center justify-center min-w-[92px]">
+                          <span className="text-2xl font-semibold leading-none tabular-nums">
+                            {activeDaysCount}/{totalYearDays}
+                          </span>
+                          <span className="text-[8px] uppercase font-semibold opacity-50 mt-1 tracking-widest">
+                            Active Days
+                          </span>
+                        </div>
+                        <div className="shadow-sm border-[2px] border-indigo-600 text-indigo-700 bg-indigo-50/40 px-5 py-3.5 rounded-xl flex flex-col items-center justify-center min-w-[78px]">
+                          <span className="text-2xl font-semibold leading-none">{annualGrade}</span>
+                          <span className="text-[8px] uppercase font-semibold opacity-70 mt-1 tracking-widest">
+                            Grade
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="w-full h-5 bg-slate-100 rounded-full overflow-hidden border border-slate-200 p-0.5 shadow-sm mb-3">
+                      <div
+                        className="h-full bg-gradient-to-r from-slate-950 via-indigo-700 to-blue-600 rounded-full"
+                        style={{ width: `${Math.min(Math.max(yearProgressPct, 0), 100)}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2.5">
+                      <div className="relative overflow-hidden p-2.5 rounded-xl border border-pink-200/80 bg-gradient-to-br from-white via-white to-pink-50/60 shadow-sm flex flex-col justify-between min-h-[65px]">
+                        <div className="absolute -top-1.5 -right-1.5 opacity-[0.14] text-pink-500 pointer-events-none">
+                          <FileBraces size={42} strokeWidth={1.75} />
+                        </div>
+                        <p className="relative z-10 text-[9px] font-bold uppercase tracking-widest text-slate-500 flex items-center gap-1">
+                          <FileBraces size={14} className="text-pink-500 shrink-0" /> Total Year Logs
+                        </p>
+                        <p className="relative z-10 text-xs font-black text-slate-950 tabular-nums mt-1 leading-none">
+                          {currentYearEntries.length.toLocaleString()}{' '}
+                          <span className="text-[9px] font-semibold text-pink-600">({activeMonthsCount}/12 mo)</span>
+                        </p>
+                      </div>
+
+                      <div className="relative overflow-hidden p-2.5 rounded-xl border border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/60 shadow-sm flex flex-col justify-between min-h-[65px]">
+                        <div className="absolute -top-1.5 -right-1.5 opacity-[0.14] text-amber-500 pointer-events-none">
+                          <Flame size={42} strokeWidth={1.75} />
+                        </div>
+                        <p className="relative z-10 text-[9px] font-bold uppercase tracking-widest text-slate-500 flex items-center gap-1">
+                          <Flame size={14} className="text-amber-500 shrink-0" /> Longest Streak
+                        </p>
+                        <p className="relative z-10 text-xs font-black text-slate-950 tabular-nums mt-1 leading-none">
+                          {longestStreak} Days{' '}
+                          <span className="text-[9px] font-semibold text-amber-600">
+                            ({consistencyPct.toFixed(0)}%)
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="relative overflow-hidden p-2.5 rounded-xl border border-indigo-200/80 bg-gradient-to-br from-white via-white to-indigo-50/60 shadow-sm flex flex-col justify-between min-h-[65px]">
+                        <div className="absolute -top-1.5 -right-1.5 opacity-[0.14] text-indigo-500 pointer-events-none">
+                          <Trophy size={42} strokeWidth={1.75} />
+                        </div>
+                        <p className="relative z-10 text-[9px] font-bold uppercase tracking-widest text-slate-500 flex items-center gap-1">
+                          <Trophy size={14} className="text-indigo-500 shrink-0" /> Peak Month
+                        </p>
+                        <p className="relative z-10 text-xs font-black text-slate-950 tabular-nums mt-1 leading-none truncate">
+                          {peakMonth && peakMonth.points > 0 ? (
+                            <>
+                              {peakMonth.shortName}{' '}
+                              <span className="text-[9px] font-semibold text-indigo-600">
+                                ({peakMonth.points.toLocaleString()})
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="relative overflow-hidden p-2.5 rounded-xl border border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/60 shadow-sm flex flex-col justify-between min-h-[65px]">
+                        <div className="absolute -top-1.5 -right-1.5 opacity-[0.14] text-emerald-500 pointer-events-none">
+                          <CalendarCheck size={42} strokeWidth={1.75} />
+                        </div>
+                        <p className="relative z-10 text-[9px] font-bold uppercase tracking-widest text-slate-500 flex items-center gap-1">
+                          <CalendarCheck size={14} className="text-emerald-600 shrink-0" /> Active Day Avg
+                        </p>
+                        <p className="relative z-10 text-xs font-black text-slate-950 tabular-nums mt-1 leading-none">
+                          {avgPointsPerActiveDay} PTS{' '}
+                          <span className="text-[9px] font-semibold text-emerald-600">/ day</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Annual Data Matrix Module (Static 12-Month Dark Matrix + Finance Stack) */}
+                  <div className="grid grid-cols-2 gap-6 mb-8 items-stretch">
+                    <div className="bg-slate-800/95 rounded-2xl border border-slate-700/80 p-4 flex flex-col justify-between shadow-lg">
+                      <div className="flex items-center justify-between mb-3">
+                        <CalendarDays size={28} className="text-indigo-500" />
+                        <div className="text-center">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                            {selectedYear} Month Matrix
+                          </h4>
+                          <p className="text-[8px] text-slate-400 uppercase tracking-widest">
+                            12-Month Overview
+                          </p>
+                        </div>
+                        <div className="text-[9px] text-center font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 tabular-nums">
+                          <p>{activeMonthsCount} / 12</p>
+                          <span>Active</span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 flex-1">
+                        {monthlyBreakdown.map(m => {
+                          const isPeak = peakMonth && peakMonth.points > 0 && peakMonth.monthNum === m.monthNum;
+                          return (
+                            <div
+                              key={m.monthNum}
+                              className={`text-left p-2 rounded-xl border flex flex-col justify-between ${
+                                m.count > 0
+                                  ? 'bg-slate-900/75 border-slate-700/70'
+                                  : 'bg-slate-900/35 border-slate-700/30 opacity-60'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[9px] font-black tracking-wider text-white">{m.shortName}</span>
+                                <div className="flex items-center gap-0.5">
+                                  {isPeak && <Trophy size={8} className="text-amber-400" />}
+                                  {m.achievedGoals.length > 0 && (
+                                    <Star size={8} className="text-emerald-400 fill-emerald-400" />
+                                  )}
+                                </div>
+                              </div>
+                              <div className="my-1">
+                                <p className="text-[11px] font-bold text-white tabular-nums leading-tight">
+                                  {m.points.toLocaleString()}
+                                  <span className="text-[7px] text-slate-400 font-normal ml-0.5">pts</span>
+                                </p>
+                                <p className="text-[7px] text-slate-400 tabular-nums">
+                                  {m.activeDays}d · {m.count} logs
+                                </p>
+                              </div>
+                              <div className="w-full h-1 bg-slate-700/80 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    m.pct >= 80
+                                      ? 'bg-emerald-400'
+                                      : m.pct >= 40
+                                        ? 'bg-blue-400'
+                                        : m.points > 0
+                                          ? 'bg-indigo-400'
+                                          : 'bg-slate-600'
+                                  }`}
+                                  style={{ width: `${Math.min(m.pct, 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 flex flex-col justify-between h-full">
+                      <div className="p-4 border-[2px] border-slate-950 rounded-xl bg-white flex flex-col justify-center relative overflow-hidden shadow-lg">
+                        <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                          <Zap size={40} />
+                        </div>
+                        <p className="text-[9px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest">
+                          Year Net Yield ({selectedYear})
+                        </p>
+                        <p className="text-3xl font-bold text-slate-950 tracking-tighter tabular-nums">
+                          {userYearPoints.toLocaleString()} PTS
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="p-3.5 bg-white border-[2px] border-slate-950 rounded-xl flex flex-col justify-between relative overflow-hidden shadow-lg">
+                          <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                            <Award size={36} />
+                          </div>
+                          <p className="text-[8px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest relative z-10">
+                            <Award size={10} className="text-blue-500 inline mr-1" /> Peak Day
+                          </p>
+                          <p className="text-base font-bold text-slate-950 relative z-10 tabular-nums leading-tight">
+                            {bestDay ? `${bestDay.points} PTS` : '—'}
+                          </p>
+                          <p className="text-[7px] font-semibold text-slate-400 uppercase relative z-10">
+                            {bestDay ? bestDay.formatted : 'No logs'}
+                          </p>
+                        </div>
+
+                        <div className="p-3.5 bg-white border-[2px] border-slate-950 rounded-xl flex flex-col justify-between relative overflow-hidden shadow-lg">
+                          <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                            <Target size={36} />
+                          </div>
+                          <p className="text-[8px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest relative z-10">
+                            <Target size={10} className="text-purple-500 inline mr-1" /> Year Goals
+                          </p>
+                          <p className="text-base font-bold text-slate-950 relative z-10 tabular-nums leading-tight">
+                            {achievedAnnualGoals.length} / {annualGoals.length}
+                          </p>
+                          <p className="text-[7px] font-semibold text-purple-600 uppercase relative z-10">
+                            {annualGoals.length > 0
+                              ? `${Math.round((achievedAnnualGoals.length / annualGoals.length) * 100)}% Achieved`
+                              : 'No goals'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div
+                          className={`p-4 border-[2px] rounded-xl flex flex-col justify-center relative overflow-hidden shadow-lg bg-white ${
+                            isNegative ? 'border-red-500' : 'border-emerald-500'
+                          }`}
+                        >
+                          <div
+                            className={`absolute top-0 right-0 p-2 opacity-10 pointer-events-none ${
+                              isNegative ? 'text-red-900' : 'text-emerald-900'
+                            }`}
+                          >
+                            <Landmark size={38} />
+                          </div>
+                          <p
+                            className={`text-[9px] font-semibold uppercase mb-0.5 tracking-widest ${
+                              isNegative ? 'text-red-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            Annual Net Cashflow
+                          </p>
+                          <p
+                            className={`text-2xl [overflow-wrap:anywhere] font-bold tracking-tighter tabular-nums ${
+                              isNegative ? 'text-red-600' : 'text-emerald-600'
+                            }`}
+                          >
+                            {isNegative ? '- ' : '+ '}
+                            {yearCurr} {Math.abs(netAmount).toLocaleString()}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="shadow-lg p-3.5 [overflow-wrap:anywhere] rounded-lg flex flex-col justify-between relative overflow-hidden bg-red-50/50 border border-red-100">
+                            <div className="absolute top-0 right-0 p-2 opacity-10 text-red-900 pointer-events-none">
+                              <Banknote size={36} />
+                            </div>
+                            <p className="text-[8px] font-semibold uppercase text-red-500 mb-0.5 tracking-widest relative z-10">
+                              <Banknote size={10} className="inline mr-1" /> Annual Debit
+                            </p>
+                            <p className="text-base font-semibold text-red-600 relative z-10 tabular-nums">
+                              {yearCurr} {totalDebitAmt.toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="shadow-lg p-3.5 [overflow-wrap:anywhere] rounded-lg flex flex-col justify-between relative overflow-hidden bg-emerald-50/50 border border-emerald-100">
+                            <div className="absolute top-0 right-0 p-2 opacity-10 text-emerald-900 pointer-events-none">
+                              <Banknote size={36} />
+                            </div>
+                            <p className="text-[8px] font-semibold uppercase text-emerald-600 mb-0.5 tracking-widest relative z-10">
+                              <Banknote size={10} className="inline mr-1" /> Annual Credit
+                            </p>
+                            <p className="text-base font-semibold text-emerald-600 relative z-10 tabular-nums">
+                              {yearCurr} {totalCreditAmt.toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4A. Annual Variance Projection Curve (Static SVG, Matches Original) */}
+                  <div className="mb-5">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 m-0">
+                        <ChartLine size={16} strokeWidth={3} className="text-purple-600 shrink-0" />
+                        <span>Annual Variance Projection (Jan – Dec {selectedYear})</span>
+                      </h3>
+                    </div>
+
+                    <div className="border border-slate-100 py-2.5 rounded-xl shadow-md bg-slate-50/50 relative">
+                      <div className="flex items-center justify-between px-4 mb-2">
+                        <ChartNetwork size={16} className="text-purple-400" />
+                        <span className="flex-1 text-[8px] pl-1 font-bold uppercase tracking-[0.3em] text-slate-400">
+                          12-Month Yield Curve ({selectedYear})
+                        </span>
+                        <div className="text-[7px] text-slate-100 uppercase tracking-widest bg-slate-600/70 px-2 py-0.5 rounded-full">
+                          Monthly Target ~3,000 Pts
+                        </div>
+                      </div>
+
+                      <div className="w-full px-2">
+                        <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto block">
+                          <defs>
+                            <linearGradient id="liteAnnualLineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                              <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.24" />
+                              <stop offset="100%" stopColor="#4f46e5" stopOpacity="0.01" />
+                            </linearGradient>
+                          </defs>
+                          <line
+                            x1={svgPadX}
+                            y1={svgHeight - svgPadBottom}
+                            x2={svgWidth - svgPadX}
+                            y2={svgHeight - svgPadBottom}
+                            stroke="#cbd5e1"
+                            strokeWidth="1"
+                          />
+                          <line
+                            x1={svgPadX}
+                            y1={baselineY}
+                            x2={svgWidth - svgPadX}
+                            y2={baselineY}
+                            stroke="#94a3b8"
+                            strokeWidth="1"
+                            strokeDasharray="4 4"
+                            opacity="0.55"
+                          />
+                          <path
+                            d={`M ${svgPadX},${svgHeight - svgPadBottom} L ${polylineStr} L ${svgWidth - svgPadX},${svgHeight - svgPadBottom} Z`}
+                            fill="url(#liteAnnualLineGrad)"
+                          />
+                          <polyline
+                            fill="none"
+                            stroke="#4f46e5"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={polylineStr}
+                          />
+                          {monthlySvgPoints.map(p => {
+                            const hasGoals = p.achievedGoals.length > 0;
+                            return (
+                              <g key={p.monthNum}>
+                                <circle cx={p.x} cy={p.y} r="4.5" fill={hasGoals ? '#10b981' : '#4f46e5'} />
+                                <text
+                                  x={p.x}
+                                  y={p.y - 10}
+                                  textAnchor="middle"
+                                  fontSize="9"
+                                  className="fill-indigo-700 font-bold"
+                                >
+                                  {p.points}
+                                </text>
+                                {hasGoals && (
+                                  <g>
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r="8"
+                                      fill="none"
+                                      stroke="#10b981"
+                                      strokeWidth="1.2"
+                                      strokeDasharray="2 1"
+                                    />
+                                    <text
+                                      x={p.x}
+                                      y={p.y - 20}
+                                      textAnchor="middle"
+                                      className="fill-emerald-500 text-[13px] font-black"
+                                    >
+                                      ★
+                                    </text>
+                                    {showLabels && (
+                                      <text
+                                        x={p.x}
+                                        y={p.y - 32 - (Math.min(p.achievedGoals.length, 2) - 1) * 10}
+                                        textAnchor="middle"
+                                        style={{
+                                          paintOrder: 'stroke',
+                                          strokeLinejoin: 'round',
+                                          stroke: 'white',
+                                          strokeWidth: '3px',
+                                        }}
+                                        className="fill-emerald-600 text-[8.5px] font-extrabold"
+                                      >
+                                        {p.achievedGoals.slice(0, 2).map((g, gi) => (
+                                          <tspan key={g.id || gi} x={p.x} dy={gi === 0 ? 0 : '10px'}>
+                                            {g.name.length > 14 ? `${g.name.slice(0, 12)}…` : g.name}
+                                          </tspan>
+                                        ))}
+                                      </text>
+                                    )}
+                                  </g>
+                                )}
+                                <text
+                                  x={p.x}
+                                  y={svgHeight - 13}
+                                  textAnchor="middle"
+                                  fontSize="9.5"
+                                  className="fill-slate-500 font-mono font-bold"
+                                >
+                                  {p.shortName}
+                                </text>
+                              </g>
+                            );
+                          })}
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4B. 12-Month Breakdown Table (Matches Original) */}
+                  <div className="mb-7">
+                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-900 text-white">
+                            <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">Month</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              Active
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              Logs
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                              Yield Pts
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              Efficiency
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              Goals
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                              Debit
+                            </th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                              Credit
+                            </th>
+                            <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">
+                              Net Flow
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-[8.5px] tabular-nums">
+                          {monthlyBreakdown.map(m => {
+                            const curr = getCurrencySymbol(getAggregateCurrencyDisplay(m.entries));
+                            const hasGoals = m.achievedGoals.length > 0;
+                            return (
+                              <tr key={m.monthNum}>
+                                <td className="px-2.5 py-1 font-bold text-slate-900">{m.fullName}</td>
+                                <td className="px-2 py-1 text-center text-slate-600">
+                                  {m.activeDays}/{m.daysCount}
+                                </td>
+                                <td className="px-2 py-1 text-center text-slate-700 font-medium">{m.count}</td>
+                                <td className="px-2 py-1 text-right font-bold text-slate-950">
+                                  {m.points.toLocaleString()}
+                                </td>
+                                <td className="px-2 py-1 text-center">
+                                  <span
+                                    className={`font-semibold ${
+                                      m.pct >= 80
+                                        ? 'text-emerald-600'
+                                        : m.pct >= 40
+                                          ? 'text-blue-600'
+                                          : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {m.pct.toFixed(1)}%
+                                  </span>
+                                </td>
+                                <td className="px-2 py-1 text-center font-semibold text-emerald-600">
+                                  {hasGoals ? `${m.achievedGoals.length} ★` : '—'}
+                                </td>
+                                <td className="px-2 py-1 text-right text-red-600">
+                                  {m.debit > 0 ? `-${curr}${m.debit.toLocaleString()}` : '—'}
+                                </td>
+                                <td className="px-2 py-1 text-right text-emerald-600">
+                                  {m.credit > 0 ? `+${curr}${m.credit.toLocaleString()}` : '—'}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-1 text-right font-bold ${
+                                    m.net < 0 ? 'text-red-600' : m.net > 0 ? 'text-emerald-600' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {m.debit > 0 || m.credit > 0
+                                    ? `${m.net < 0 ? '-' : '+'}${curr}${Math.abs(m.net).toLocaleString()}`
+                                    : '—'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* 5. Full-Year Progression Frequency Index (Static Lightweight SVG Heatmap) */}
+                  {(() => {
+                    const dayData: Record<string, { pts: number; count: number; hasGoal: boolean }> = {};
+                    entries.forEach(e => {
+                      const d = e.fromDate || e.toDate;
+                      if (d && d.startsWith(`${selectedYear}-`)) {
+                        if (!dayData[d]) dayData[d] = { pts: 0, count: 0, hasGoal: false };
+                        dayData[d].pts += e.points || 0;
+                        dayData[d].count += 1;
+                      }
+                    });
+                    goals.forEach(g => {
+                      if (g.achievedAt && g.achievedAt.startsWith(`${selectedYear}-`)) {
+                        if (!dayData[g.achievedAt]) dayData[g.achievedAt] = { pts: 0, count: 0, hasGoal: false };
+                        dayData[g.achievedAt].hasGoal = true;
+                      }
+                    });
+
+                    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                    const weekdayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+                    const jan1 = new Date(yearNum, 0, 1);
+                    const startOfGrid = new Date(jan1);
+                    startOfGrid.setDate(jan1.getDate() - jan1.getDay());
+                    const runner = new Date(startOfGrid);
+
+                    const cellSize = 12;
+                    const gap = 2;
+                    const pitch = cellSize + gap;
+                    const leftGutter = 32;
+                    const topGutter = 16;
+
+                    const monthLabels: Array<{ x: number; label: string }> = [];
+                    const cells: Array<{ x: number; y: number; fill: string; stroke: string; key: string }> = [];
+                    let prevMonth = -1;
+
+                    for (let wIdx = 0; wIdx < 53; wIdx++) {
+                      let firstMonthInWeek: number | null = null;
+                      let fallbackMonth = runner.getMonth();
+                      for (let dIdx = 0; dIdx < 7; dIdx++) {
+                        const isCurrentYear = runner.getFullYear() === yearNum;
+                        const mIdx = runner.getMonth();
+                        if (isCurrentYear && firstMonthInWeek === null) firstMonthInWeek = mIdx;
+                        const mStr = String(mIdx + 1).padStart(2, '0');
+                        const dStr = String(runner.getDate()).padStart(2, '0');
+                        const key = `${runner.getFullYear()}-${mStr}-${dStr}`;
+                        if (isCurrentYear) {
+                          const info = dayData[key];
+                          let fill = 'rgba(229,231,235,0.6)';
+                          let stroke = 'rgba(209,213,219,0.25)';
+                          if (info && (info.count > 0 || info.hasGoal)) {
+                            if (info.hasGoal) {
+                              fill =
+                                info.pts >= 100
+                                  ? '#059669'
+                                  : info.pts >= 60
+                                    ? 'rgba(16,185,129,0.75)'
+                                    : info.pts >= 30
+                                      ? 'rgba(16,185,129,0.45)'
+                                      : 'rgba(16,185,129,0.20)';
+                              stroke = 'rgba(16,185,129,0.18)';
+                            } else {
+                              fill =
+                                info.pts >= 100
+                                  ? '#4f46e5'
+                                  : info.pts >= 60
+                                    ? 'rgba(99,102,241,0.75)'
+                                    : info.pts >= 30
+                                      ? 'rgba(99,102,241,0.45)'
+                                      : 'rgba(99,102,241,0.20)';
+                              stroke = 'rgba(99,102,241,0.18)';
+                            }
+                          }
+                          cells.push({
+                            x: leftGutter + wIdx * pitch,
+                            y: topGutter + dIdx * pitch,
+                            fill,
+                            stroke,
+                            key,
+                          });
+                        }
+                        runner.setDate(runner.getDate() + 1);
+                      }
+                      const weekMonth = firstMonthInWeek !== null ? firstMonthInWeek : fallbackMonth;
+                      if (wIdx === 0 || prevMonth !== weekMonth) {
+                        monthLabels.push({ x: leftGutter + wIdx * pitch, label: monthNames[weekMonth].toUpperCase() });
+                      }
+                      prevMonth = weekMonth;
+                    }
+                    const hmW = leftGutter + 53 * pitch - gap;
+                    const hmH = topGutter + 7 * pitch - gap;
+                    return (
+                      <div className="mb-7 w-full">
+                        <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                          <ClipboardList size={16} className="text-indigo-600" />
+                          Progression Frequency Index ({selectedYear})
+                        </h3>
+                        <div className="border border-slate-100 p-2.5 rounded-xl bg-slate-100/50 shadow-[0px_0px_12px_1px_rgba(0,_0,_0,_0.1)] w-full">
+                          <div className="grid grid-cols-3 items-center w-full text-[9px] font-medium whitespace-nowrap mb-2">
+                            <div className="flex items-center gap-1 justify-start">
+                              <Grid3x3 size={16} className="text-indigo-400 font-bold" />
+                              <span className="text-gray-500 font-bold">Full-Year Journey Heatmap</span>
+                            </div>
+                            <div className="text-center font-bold text-indigo-500 tracking-wider">{`( ${selectedYear} )`}</div>
+                            <div className="text-right tabular-nums text-slate-600">
+                              <span className="text-indigo-500 font-bold">
+                                {String(activeDaysCount).padStart(3, '0')}
+                              </span>
+                              <span className="font-bold"> / {totalYearDays}</span> Days Active
+                            </div>
+                          </div>
+
+                          <svg viewBox={`0 0 ${hmW} ${hmH}`} className="w-full h-auto block my-1">
+                            {monthLabels.map(ml => (
+                              <text
+                                key={`${ml.label}-${ml.x}`}
+                                x={ml.x}
+                                y={10}
+                                fontSize="8"
+                                fontWeight="900"
+                                letterSpacing="0.06em"
+                                fill="#4f46e5"
+                              >
+                                {ml.label}
+                              </text>
+                            ))}
+                            {weekdayNames.map((wd, idx) => (
+                              <text
+                                key={wd}
+                                x={leftGutter - 5}
+                                y={topGutter + idx * pitch + cellSize - 2.5}
+                                textAnchor="end"
+                                fontSize="7.5"
+                                fontWeight="900"
+                                letterSpacing="0.08em"
+                                fill="#9ca3af"
+                              >
+                                {wd}
+                              </text>
+                            ))}
+                            {cells.map(c => (
+                              <rect
+                                key={c.key}
+                                x={c.x}
+                                y={c.y}
+                                width={cellSize}
+                                height={cellSize}
+                                rx="2"
+                                fill={c.fill}
+                                stroke={c.stroke}
+                                strokeWidth="0.5"
+                              />
+                            ))}
+                          </svg>
+
+                          <div className="mt-1 pt-1 border-t border-slate-100 grid grid-cols-3 items-center w-full text-[9px] text-gray-500 font-medium whitespace-nowrap">
+                            <div className="flex items-center gap-1 justify-start font-bold">
+                              <span className="text-gray-400">Less Active </span>
+                              <div className="w-3 h-3 rounded-[2px] bg-gray-200/60 shrink-0" />
+                              <div className="w-3 h-3 rounded-[2px] bg-indigo-500/20 shrink-0" />
+                              <div className="w-3 h-3 rounded-[2px] bg-indigo-500/45 shrink-0" />
+                              <div className="w-3 h-3 rounded-[2px] bg-indigo-500/75 shrink-0" />
+                              <div className="w-3 h-3 rounded-[2px] bg-indigo-600 shrink-0" />
+                              <span className="text-gray-400"> More Active</span>
+                            </div>
+                            <div className="text-center tracking-wider">
+                              <span>Classification: </span>
+                              <span className="text-indigo-600 font-bold">{rankSpaceName}</span>
+                            </div>
+                            <div className="text-right tabular-nums text-slate-500">
+                              <div className="inline-block bg-indigo-100/60 rounded-full p-0.5 px-3">
+                                <span className="text-indigo-600 font-bold">{annualGrade}</span>
+                                <span> : Grade</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 6. Annual Strategic Objectives (4-Col Grid Matching Original) */}
+                  <div className="mb-7">
+                    <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                      <Target size={16} className="text-green-600" />
+                      Annual Strategic Objectives ({selectedYear})
+                      <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                        ({annualGoals.filter(g => !!g.achievedAt).length}/{annualGoals.length} ACHIEVED)
+                      </span>
+                    </h3>
+                    <div className="grid grid-cols-4 gap-2.5">
+                      {[...annualGoals]
+                        .sort((a, b) => {
+                          const aAch = !!a.achievedAt;
+                          const bAch = !!b.achievedAt;
+                          if (aAch && !bAch) return -1;
+                          if (!aAch && bAch) return 1;
+                          if (aAch && bAch) {
+                            const cmp = String(a.achievedAt).localeCompare(String(b.achievedAt));
+                            if (cmp !== 0) return cmp;
+                          }
+                          return (a.name || '').localeCompare(b.name || '');
+                        })
+                        .map(g => {
+                          const isAchieved = !!g.achievedAt;
+                          return (
+                            <div
+                              key={g.id}
+                              className={`relative p-2.5 border rounded-xl flex flex-col justify-between min-h-[84px] shadow-sm ${
+                                isAchieved
+                                  ? 'border-emerald-300/90 bg-gradient-to-br from-emerald-50/60 to-white'
+                                  : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <span
+                                  className={`text-[7px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                                    isAchieved
+                                      ? 'text-emerald-700 bg-emerald-100/70 border-emerald-200'
+                                      : 'text-rose-600 bg-rose-50 border-rose-200'
+                                  }`}
+                                >
+                                  {g.code}
+                                </span>
+                                <span className="text-[10px] font-black text-slate-950 tabular-nums">+{g.points}</span>
+                              </div>
+                              <div className="mb-1.5">
+                                <p className="text-[10px] font-bold text-slate-950 leading-snug line-clamp-2 uppercase tracking-tight">
+                                  {g.name}
+                                </p>
+                                <p className="text-[7px] font-semibold text-slate-400 uppercase tracking-widest mt-0.5">
+                                  Target: {g.deadlineMonth} {g.deadlineYear}
+                                </p>
+                              </div>
+                              <div className="pt-1.5 mt-auto border-t border-slate-100 flex items-center justify-between gap-1">
+                                <span
+                                  className={`text-[7px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                                    isAchieved ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {isAchieved ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                                  {isAchieved ? formatDateDDMMYYYY(g.achievedAt) : 'PENDING'}
+                                </span>
+                                {isAchieved && <Star size={10} className="text-emerald-500 fill-emerald-500 shrink-0" />}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                      {annualGoals.length === 0 && (
+                        <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm col-span-full p-6 text-center text-[9px] font-medium text-slate-300 italic">
+                          No annual objectives recorded for {selectedYear}.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 7. Annual Participation Matrix (5-Col Grid Matching Original) */}
+                  <div className="mb-7">
+                    <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                      <BarChart3 size={16} className="text-blue-600" />
+                      Annual Participation Matrix
+                      <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                        ({activitySummary.length} Categories)
+                      </span>
+                    </h3>
+                    <div className="grid grid-cols-5 gap-2">
+                      {activitySummary.map(item => {
+                        const hasGoal = goals && goals.some(g => g.code === item.code);
+                        return (
+                          <div
+                            key={item.code}
+                            className={`relative p-2 border rounded-lg flex flex-col justify-between min-h-[64px] shadow-md bg-white ${
+                              hasGoal ? 'border-emerald-300' : 'border-slate-100'
+                            }`}
+                          >
+                            <div className="flex justify-between items-start mb-0.5">
+                              <span className="text-[7px] font-bold uppercase px-1 py-0.25 rounded border text-blue-600 bg-blue-50 border-blue-100">
+                                {item.code}
+                              </span>
+                              <span className="text-[10px] font-black text-slate-950 tabular-nums">
+                                +{item.totalPoints.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="pr-4">
+                              <p className="text-[9px] font-medium text-slate-950 uppercase truncate mb-0.25">
+                                {item.name}
+                              </p>
+                              <p className="text-[6px] font-semibold text-slate-400 uppercase tracking-widest tabular-nums">
+                                Logs: {item.count} · {item.sharePct.toFixed(0)}%
+                              </p>
+                            </div>
+                            {hasGoal && (
+                              <div className="absolute bottom-1 right-1 text-emerald-500">
+                                <Star size={10} color="#10b981" fill="#10b981" />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {activitySummary.length === 0 && (
+                        <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm col-span-full p-6 text-center text-[9px] font-medium text-slate-300 italic">
+                          No participation records for {selectedYear}.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 8. Annual Log Diary (Matches Original Table UI, static & capped at 60 rows) */}
+                  <div className="mb-6">
+                    <div className="flex items-center justify-between mb-3 gap-2">
+                      <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 whitespace-nowrap">
+                        <NotebookText size={16} className="text-pink-600" />
+                        Annual Log Diary
+                        <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                          ({currentYearEntries.length} LOGS)
+                        </span>
+                      </h3>
+                      {currentYearEntries.length > LITE_LOG_LIMIT && (
+                        <span className="text-[8px] font-semibold text-slate-400 uppercase tracking-wider">
+                          Showing {flatEntries.length} of {currentYearEntries.length}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
+                      <table className="w-full text-left border-collapse table-fixed">
+                        <colgroup>
+                          <col className="w-24" />
+                          <col className="w-12" />
+                          <col />
+                          {hasAttachmentsInReport && <col className="w-16" />}
+                          {hasTransactionsInReport && <col className="w-20" />}
+                          <col className="w-14" />
+                        </colgroup>
+                        <thead>
+                          <tr className="bg-slate-950 text-white">
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                              Timestamp
+                            </th>
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                              Code
+                            </th>
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                              Entry Details
+                            </th>
+                            {hasAttachmentsInReport && (
+                              <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-center">
+                                QR
+                              </th>
+                            )}
+                            {hasTransactionsInReport && (
+                              <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-right">
+                                Account
+                              </th>
+                            )}
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              Pts
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50">
+                          {dateKeys.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={3 + (hasAttachmentsInReport ? 1 : 0) + (hasTransactionsInReport ? 1 : 0) + 1}
+                                className="p-6 text-center text-[9px] font-medium text-slate-300 italic"
+                              >
+                                No records found for {selectedYear}.
+                              </td>
+                            </tr>
+                          ) : (
+                            dateKeys.map(dateStr => {
+                              const dayLogs = grouped[dateStr];
+                              const dayPts = dayLogs.reduce((s, x) => s + (x.points || 0), 0);
+                              const dayDebit = dayLogs.reduce((s, x) => s + (x.debit || 0), 0);
+                              const dayCredit = dayLogs.reduce((s, x) => s + (x.credit || 0), 0);
+                              const dayCurr = getCurrencySymbol(getAggregateCurrencyDisplay(dayLogs));
+                              const achievedToday = goals.some(g => g.achievedAt === dateStr);
+                              const colCount =
+                                3 + (hasAttachmentsInReport ? 1 : 0) + (hasTransactionsInReport ? 1 : 0) + 1;
+
+                              return (
+                                <React.Fragment key={dateStr}>
+                                  <tr className="bg-slate-100/50 border-y border-slate-100">
+                                    <td colSpan={colCount} className="px-4 py-1.5">
+                                      <div className="flex justify-between items-center gap-2">
+                                        <span className="text-[10px] font-semibold text-slate-950 tracking-[0.05em] uppercase flex items-center gap-2 rounded-full px-3.5 py-0.5 bg-white shadow-[0px_0px_8px_0px_rgba(0,_0,_0,_0.08)]">
+                                          <Clock size={10} className="text-blue-500" />
+                                          {new Date(dateStr).toLocaleDateString('en-GB', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                          })}
+                                          <span className="text-gray-600/75">{` (${new Date(dateStr).toLocaleDateString('en-GB', { weekday: 'long' })})`}</span>
+                                          {achievedToday && (
+                                            <Star size={10} className="text-amber-500 fill-amber-500" />
+                                          )}
+                                        </span>
+                                        <span className="text-[7px] font-semibold text-slate-400 uppercase tracking-widest px-2 py-0.5 rounded-full bg-white shadow-[0px_0px_8px_0px_rgba(0,_0,_0,_0.08)] flex items-center gap-2">
+                                          <span>
+                                            Debit:{' '}
+                                            <span className="text-red-600 font-bold">
+                                              -{dayDebit} {dayCurr}
+                                            </span>
+                                          </span>
+                                          <span className="text-slate-300">|</span>
+                                          <span>
+                                            Credit:{' '}
+                                            <span className="text-emerald-600 font-bold">
+                                              +{dayCredit} {dayCurr}
+                                            </span>
+                                          </span>
+                                          <span className="text-slate-300">|</span>
+                                          <span>
+                                            DAY YIELD: <span className="text-slate-950">{dayPts} PTS</span>
+                                          </span>
+                                        </span>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {dayLogs.map(e => {
+                                    const isGoal = isGoalEntry(e);
+                                    const hasDescription = !!(e.description && e.description.trim().length > 0);
+                                    const hasQR = !!(e.attachment && hasAttachmentsInReport);
+                                    const hasTransaction = (e.debit! > 0 || e.credit! > 0) && hasTransactionsInReport;
+                                    const qrSize = hasQR && (!hasTransaction || hasDescription) ? 55 : 42;
+                                    const shouldExpandDesc = hasAttachmentsInReport && !hasQR;
+                                    return (
+                                      <tr key={e.id} className="align-top">
+                                        <td className="px-4 py-2 text-[9px] font-semibold text-slate-900 whitespace-nowrap leading-tight text-left">
+                                          {e.isLongEvent ? (
+                                            <>
+                                              {e.fromTime || e.toTime}{' '}
+                                              <span className="text-gray-600/75">To</span>{' '}
+                                              {e.toTime || e.fromTime}
+                                            </>
+                                          ) : (
+                                            e.fromTime || e.toTime
+                                          )}
+                                        </td>
+                                        <td className="px-2 py-2 text-left">
+                                          <span
+                                            className={`text-[7px] font-semibold uppercase px-1.5 py-0.5 rounded border ${
+                                              isGoal
+                                                ? 'text-emerald-700 bg-emerald-50 border-emerald-300'
+                                                : 'text-blue-600 bg-blue-50 border-blue-100'
+                                            }`}
+                                          >
+                                            {e.code}
+                                          </span>
+                                        </td>
+                                        <td colSpan={shouldExpandDesc ? 2 : 1} className="px-4 py-2 text-left">
+                                          <p className="text-[10px] font-semibold leading-tight text-slate-950 mb-1 uppercase tracking-tighter flex items-center gap-1 justify-start">
+                                            {isGoal && <Star size={8} className="text-amber-500 fill-amber-500" />}
+                                            {e.name}
+                                          </p>
+                                          {hasDescription && (
+                                            <p className="text-[8px] leading-normal whitespace-pre-wrap border-l pl-2 mt-1 text-left text-slate-600 border-slate-200">
+                                              {e.description}
+                                            </p>
+                                          )}
+                                        </td>
+                                        {hasAttachmentsInReport && !shouldExpandDesc && (
+                                          <td className="px-1 py-1 text-center">
+                                            <div className="flex flex-col items-center justify-center">
+                                              <a
+                                                href={e.attachment}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                title={`Open link: ${e.attachment}`}
+                                                className="inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50"
+                                              >
+                                                <QRCodeSVG value={e.attachment} size={qrSize} level="M" />
+                                              </a>
+                                            </div>
+                                          </td>
+                                        )}
+                                        {hasTransactionsInReport && (
+                                          <td className="px-4 py-2 text-[8px] font-semibold whitespace-pre-wrap text-right tabular-nums">
+                                            {hasTransaction ? (
+                                              <>
+                                                {e.debit! > 0 && (
+                                                  <span className="text-red-600">
+                                                    -{e.debit}
+                                                    {getCurrencySymbol(e.moneyCode)}
+                                                  </span>
+                                                )}
+                                                {e.credit! > 0 && (
+                                                  <span className="text-emerald-600 ml-1">
+                                                    +{e.credit}
+                                                    {getCurrencySymbol(e.moneyCode)}
+                                                  </span>
+                                                )}
+                                              </>
+                                            ) : null}
+                                          </td>
+                                        )}
+                                        <td className="px-4 py-2 text-center text-[10px] font-semibold text-slate-950 tabular-nums">
+                                          {new Intl.NumberFormat('en-US', { signDisplay: 'always' }).format(
+                                            Number(e.points) || 0
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </React.Fragment>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                      {hasMore && (
+                        <div className="p-2.5 text-center border-t border-slate-200 bg-slate-50 no-print">
+                          <button
+                            type="button"
+                            onClick={() => setLiteShowAllLogs(true)}
+                            className="px-3.5 py-1.5 rounded-lg bg-slate-950 text-white text-[9px] font-bold uppercase tracking-wider"
+                          >
+                            Show all {currentYearEntries.length} logs
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 9. Verified Annual Transcript Footer (Matches Original) */}
+                  <div className="mt-auto pt-3 border-t-2 border-slate-900 flex items-center justify-between gap-6">
+                    <div className="flex-1 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center justify-center">
+                          <BadgeCheck size={22} strokeWidth={2.5} className="text-emerald-400" />
+                        </div>
+                        <div>
+                          <p className="m-0 text-[7px] font-medium text-slate-500 uppercase tracking-widest">
+                            SoloDiary • EST 2026
+                          </p>
+                          <h4 className="m-0 text-[10px] font-semibold uppercase tracking-tight text-slate-900 leading-none">
+                            Verified Annual Transcript ({selectedYear})
+                          </h4>
+                        </div>
+                      </div>
+
+                      <p className="text-[7.5px] text-slate-600 leading-relaxed m-0 border-l-2 border-slate-200 pl-2 italic">
+                        This SoloDiary Annual Report for {userName.toUpperCase()} certifies all recorded achievements,
+                        financial flows, and chronological logs across fiscal year {selectedYear}.
+                      </p>
+
+                      <div className="pt-0 flex items-center gap-1">
+                        <span className="text-[7px] font-semibold text-slate-900 uppercase">
+                          Authorized Signatory:
+                        </span>
+                        <span className="text-[8px] font-medium text-slate-700 border-b border-slate-300 px-2 min-w-[80px]">
+                          {userName.toUpperCase()}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1 shrink-0">
+                      <div className="qr-frame p-1 flex items-center justify-center bg-white border border-slate-200 rounded-none shadow-sm">
+                        <a
+                          href="https://solo-diary-khaki.vercel.app/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Visit SoloDiary website"
+                          className="inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50"
+                        >
+                          <QRCodeSVG
+                            value="https://solo-diary-khaki.vercel.app/"
+                            size={54}
+                            level="M"
+                            includeMargin={false}
+                            imageSettings={{
+                              src: solodiarySvgDataUrl,
+                              height: 15,
+                              width: 15,
+                              excavate: true,
+                            }}
+                          />
+                        </a>
+                      </div>
+                      <div className="flex flex-col items-center">
+                        <span className="text-[6px] font-semibold text-slate-400 uppercase tracking-widest">
+                          Scan to Visit
+                        </span>
+                        <span className="text-[5px] font-medium text-slate-300 lowercase">solodiary website</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <span className="text-[6px] font-medium text-slate-300 text-center mt-1">
+                    &copy; {currentYearNum} • <span className="text-green-300">SoloDiary</span> @{' '}
+                    <span className="text-blue-300">Raj Prajapati</span> • Lite Preview
+                  </span>
+                </div>
+              );
+            })()
+          )}
         </div>
       )}
 
@@ -3478,7 +5519,8 @@ const AnnuallyReportGenerator: React.FC<AnnuallyReportGeneratorProps> = ({
       )}
 
       <style>{`
-        .desktop-view-active #annual-printable-report {
+        .desktop-view-active #annual-printable-report,
+        .desktop-view-active #lite-annual-preview {
           width: 1024px !important;
           min-width: 1024px;
           transform-origin: top left;

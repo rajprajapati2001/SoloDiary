@@ -33,6 +33,9 @@ import {
   Globe,
   Loader2,
   CalendarDays,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import LineGraph from './LineGraph';
@@ -185,6 +188,15 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   const [isClosingDesktop, setIsClosingDesktop] = useState(false);
   const [tempExportMount, setTempExportMount] = useState(false);
   const [exportBusy, setExportBusy] = useState<'pdf' | 'html' | 'png' | null>(null);
+  const [isLitePreview, setIsLitePreview] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('solodiary_monthly_lite_preview') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [forceOriginalForExport, setForceOriginalForExport] = useState<boolean>(false);
+  const [liteShowAllLogs, setLiteShowAllLogs] = useState<boolean>(false);
   const [tableHoverTooltip, setTableHoverTooltip] = useState<{
     x: number;
     y: number;
@@ -196,6 +208,19 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
   const reportWrapperRef = useRef<HTMLDivElement>(null);
   const printableReportRef = useRef<HTMLDivElement>(null);
   const isReportMounted = isDesktop || isPreviewOpen || tempExportMount;
+  const renderOriginal = !isLitePreview || forceOriginalForExport;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('solodiary_monthly_lite_preview', isLitePreview ? 'true' : 'false');
+    } catch {
+      // ignore storage quota / privacy mode errors
+    }
+  }, [isLitePreview]);
+
+  useEffect(() => {
+    setLiteShowAllLogs(false);
+  }, [selectedMonth, selectedYear, isLitePreview]);
 
   const months = [
     { v: '01', l: 'January' }, { v: '02', l: 'February' }, { v: '03', l: 'March' },
@@ -598,19 +623,26 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
 
   const ensureMonthlyReportVisible = async () => {
     const needsTempMount = !isDesktop && !isPreviewOpen;
+    const needsForceOriginal = isLitePreview;
     if (needsTempMount) {
       setTempExportMount(true);
-      await new Promise(resolve => setTimeout(resolve, 160));
     }
-    return needsTempMount;
+    if (needsForceOriginal) {
+      setForceOriginalForExport(true);
+    }
+    if (needsTempMount || needsForceOriginal) {
+      await new Promise(resolve => setTimeout(resolve, 180));
+    }
+    return { didTempMount: needsTempMount, didForceOriginal: needsForceOriginal };
   };
 
   const handlePrintReport = async () => {
     if (exportBusy) return;
     setExportBusy('pdf');
     let didTempMount = false;
+    let didForceOriginal = false;
     try {
-      didTempMount = await ensureMonthlyReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureMonthlyReportVisible());
       const cleanName = userName.replace(/[^a-z0-9]/gi, '_');
       const fileName = `SoloDiary-${cleanName}-${selectedMonth}${selectedYear}`;
 
@@ -668,7 +700,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       try {
         const originalTitle = document.title;
         document.title = fileName;
-        if (didTempMount) {
+        if (didTempMount || didForceOriginal) {
           await new Promise<void>(resolve => {
             let settled = false;
             const cleanup = () => {
@@ -691,6 +723,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
         window.print();
       }
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -754,8 +787,9 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
     if (exportBusy) return;
     setExportBusy('png');
     let didTempMount = false;
+    let didForceOriginal = false;
     try {
-      didTempMount = await ensureMonthlyReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureMonthlyReportVisible());
       const element = document.getElementById('printable-report');
       if (!element) {
         alert('Report element not found');
@@ -852,6 +886,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       console.error('Screenshot generation failed:', err);
       alert('Failed to generate image. Please try again.');
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -861,9 +896,10 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
     if (exportBusy) return;
     setExportBusy('html');
     let didTempMount = false;
+    let didForceOriginal = false;
     const previousSearch = searchQuery;
     try {
-      didTempMount = await ensureMonthlyReportVisible();
+      ({ didTempMount, didForceOriginal } = await ensureMonthlyReportVisible());
       if (previousSearch) {
         setSearchQuery('');
         await new Promise(resolve => setTimeout(resolve, 80));
@@ -1088,7 +1124,11 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
           align-items: center;
           justify-content: center;
           overflow: hidden;
-          border-radius: 4px;
+          border-radius: 0 !important;
+        }
+        .qr-hover-link svg,
+        .qr-frame {
+          border-radius: 0 !important;
         }
         .qr-hover-overlay {
           position: absolute;
@@ -1101,6 +1141,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
           opacity: 0;
           transition: opacity 0.15s ease;
           pointer-events: none;
+          border-radius: 0 !important;
         }
         .qr-hover-link:hover .qr-hover-overlay {
           opacity: 1 !important;
@@ -1678,6 +1719,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       htmlDownloadFallback(htmlContent, fileName);
     }
     } finally {
+      if (didForceOriginal) setForceOriginalForExport(false);
       if (didTempMount) setTempExportMount(false);
       setExportBusy(null);
     }
@@ -1751,7 +1793,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
       container.removeEventListener('touchstart', onTouchStart);
       container.removeEventListener('touchmove', onTouchMove);
     };
-  }, [isDesktop]);
+  }, [isDesktop, renderOriginal]);
 
   // Calculate the net balance
   const netAmount = totalCreditAmt - totalDebitAmt;
@@ -1881,43 +1923,78 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             <p className="text-[8px] sm:text-[10px] text-slate-200 font-bold uppercase tracking-widest mt-0.5">
               {monthLabelText.slice(0, 3)} {selectedYear} · Tap to View
             </p>
+            <div
+              onClick={e => e.stopPropagation()}
+              onKeyDown={e => e.stopPropagation()}
+              className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/55 border border-white/20 backdrop-blur-sm"
+            >
+              <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap">
+                Lite Preview
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isLitePreview}
+                aria-label="Toggle Lite Monthly Preview"
+                onClick={e => {
+                  e.stopPropagation();
+                  setIsLitePreview(prev => !prev);
+                }}
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  isLitePreview ? 'bg-emerald-500' : 'bg-slate-500/70'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                    isLitePreview ? 'translate-x-3.5' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+              <span
+                className={`text-[7px] sm:text-[8px] font-black uppercase tracking-wider ${
+                  isLitePreview ? 'text-emerald-300' : 'text-slate-300'
+                }`}
+              >
+                {isLitePreview ? 'ON' : 'OFF'}
+              </span>
+            </div>
           </div>
 
           {/* Bottom Export Buttons directly on card */}
-          <div
-            onClick={e => e.stopPropagation()}
-            className="relative z-10 grid grid-cols-3 gap-1 sm:gap-2"
-          >
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handlePrintReport}
-              className="flex items-center justify-center gap-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>PDF</span>
-            </button>
+<div
+  onClick={e => e.stopPropagation()}
+  className="relative z-10 grid grid-cols-3 gap-1 sm:gap-2"
+>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handlePrintReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>PDF</span>
+  </button>
 
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handleWebReport}
-              className="flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'html' ? <Loader2 size={12} className="animate-spin" /> : <FileCode2 size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>HTML</span>
-            </button>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handleWebReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'html' ? <Loader2 size={12} className="animate-spin" /> : <FileCode2 size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>HTML</span>
+  </button>
 
-            <button
-              type="button"
-              disabled={!!exportBusy}
-              onClick={handleImageReport}
-              className="flex items-center justify-center gap-1 bg-pink-600 hover:bg-pink-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
-            >
-              {exportBusy === 'png' ? <Loader2 size={12} className="animate-spin" /> : <ImageDown size={12} className="sm:w-3.5 sm:h-3.5" />}
-              <span>PNG</span>
-            </button>
-          </div>
+  <button
+    type="button"
+    disabled={!!exportBusy}
+    onClick={handleImageReport}
+    className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 bg-pink-600 hover:bg-pink-700 text-white py-1.5 sm:py-2 px-1.5 rounded-xl font-bold shadow-md transition-all active:scale-95 text-[9px] sm:text-[10px] uppercase tracking-tight disabled:opacity-60"
+  >
+    {exportBusy === 'png' ? <Loader2 size={12} className="animate-spin" /> : <ImageDown size={12} className="sm:w-3.5 sm:h-3.5" />}
+    <span>PNG</span>
+  </button>
+</div>
         </div>
       )}
 
@@ -1934,23 +2011,55 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
           }
         >
           {isPreviewOpen && !isDesktop && (
-            <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 mb-3 shadow-sm no-print">
-              <div className="flex items-center gap-2">
-                <CalendarDays size={16} className="text-blue-600" />
-                <span className="text-xs font-black uppercase tracking-tight text-slate-800 dark:text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 mb-3 shadow-sm no-print">
+              <div className="flex items-center gap-2 min-w-0">
+                <CalendarDays size={16} className="text-blue-600 shrink-0" />
+                <span className="text-xs font-black uppercase tracking-tight text-slate-800 dark:text-white truncate">
                   Monthly Report Preview · {monthLabelText} {selectedYear}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => onPreviewToggle?.()}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
-              >
-                <X size={13} />
-                <span>Close Preview</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    Lite Preview
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isLitePreview}
+                    aria-label="Toggle Lite Monthly Preview"
+                    onClick={() => setIsLitePreview(prev => !prev)}
+                    className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                      isLitePreview ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                        isLitePreview ? 'translate-x-3.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                  <span
+                    className={`text-[9px] font-black uppercase ${
+                      isLitePreview ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {isLitePreview ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onPreviewToggle?.()}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                >
+                  <X size={13} />
+                  <span>Close Preview</span>
+                </button>
+              </div>
             </div>
           )}
+        {renderOriginal ? (
+        <>
         {/* PRINTABLE TRANSCRIPT AREA */}
         <div
           ref={printableReportRef}
@@ -3115,7 +3224,7 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         title={`Open link: ${e.attachment}`}
-                                        className="qr-hover-link group/qr relative inline-flex items-center justify-center overflow-hidden active:opacity-50 transition-opacity"
+                                        className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50 transition-opacity"
                                       >
                                         <QRCodeSVG value={e.attachment} size={qrSize} level="M" />
                                         <span className="qr-hover-overlay absolute inset-0 bg-slate-950/70 text-sky-400 flex items-center justify-center opacity-0 group-hover/qr:opacity-100 transition-opacity duration-150 pointer-events-none no-print">
@@ -3199,13 +3308,13 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
 
             {/* RIGHT: Functional QR Code */}
             <div className="flex flex-col items-center gap-1 shrink-0">
-              <div className="p-1 flex items-center justify-center bg-white border border-slate-200 rounded-sm shadow-sm">
+              <div className="qr-frame p-1 flex items-center justify-center bg-white border border-slate-200 rounded-none shadow-sm">
                 <a
                   href="https://solo-diary-khaki.vercel.app/"
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Visit SoloDiary website"
-                  className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded overflow-hidden active:opacity-50 transition-opacity"
+                  className="qr-hover-link group/qr relative inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50 transition-opacity"
                 >
                   <QRCodeSVG
                     value="https://solo-diary-khaki.vercel.app/"
@@ -3238,6 +3347,1142 @@ const MonthlyReportGenerator: React.FC<MonthlyReportGeneratorProps> = ({
             <span className="text-blue-300">Raj Prajapati</span>
           </span>
           </div>
+        </>
+        ) : (
+          <div
+            ref={printableReportRef}
+            id="lite-monthly-preview"
+            className="antialiased font-medium bg-white p-10 text-slate-900 min-h-[297mm] w-[210mm] flex flex-col mx-auto shadow-lg border border-slate-100 overflow-hidden"
+          >
+            {/* 1. Document Header (Matches Original) */}
+            <div className="flex justify-between items-start border-b-[3px] border-slate-950 pb-4 mb-6">
+              <div className="flex items-center gap-2 p-2 bg-white rounded-lg shadow-sm border border-slate-200">
+                <div className="w-12 h-12 bg-slate-950 flex items-center justify-center rounded-full shadow-lg border-2 border-slate-200 overflow-hidden">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 100 100"
+                    width="100%"
+                    height="100%"
+                    className="w-full h-full object-cover"
+                  >
+                    <rect width="100" height="100" fill={getAvatarColor(userName)} />
+                    <text
+                      x="50%"
+                      y="50%"
+                      fontFamily="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+                      fontSize="44"
+                      fontWeight="500"
+                      fill="#ffffff"
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      letterSpacing="1"
+                    >
+                      {getUserInitials(userName)}
+                    </text>
+                  </svg>
+                </div>
+
+                <div className="text-left space-y-0.5">
+                  <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-900">
+                    PRINCIPAL: {userName.toUpperCase()}
+                  </p>
+                  <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-emerald-600">
+                    PERIOD: {monthLabelText} {selectedYear}
+                  </p>
+                  <p className="text-[8px] font-semibold uppercase tracking-[0.1em] text-blue-600">
+                    STATUS: {rankSpaceName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 text-right">
+                <div>
+                  <h1 className="text-2xl font-semibold tracking-tighter leading-none mb-0.5">SOLODIARY</h1>
+                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-[0.2em]">
+                    <span className="text-blue-500">Think.</span>{' '}
+                    <span className="text-green-500">Write.</span>{' '}
+                    <span className="text-pink-500">Grow.</span>
+                  </p>
+                  <p className="text-[7px] font-semibold text-slate-400 uppercase tracking-[0.2em]">
+                    Where your stories stay yours
+                  </p>
+                </div>
+                <div
+                  className="w-[55px] h-[55px] bg-slate-950 flex items-center justify-center rounded-full shadow-lg border-2 border-slate-200 overflow-hidden [&>svg]:w-full [&>svg]:h-full [&>svg]:object-cover"
+                  dangerouslySetInnerHTML={{ __html: cleanSolodiarySvg }}
+                />
+              </div>
+            </div>
+
+            {/* 2. Overview Module (Matches Original, zero transitions) */}
+            <div className="mb-8">
+              <div className="flex justify-between items-end mb-4">
+                <div className="space-y-0.5">
+                  <p className="text-base font-semibold text-slate-900 uppercase tracking-widest flex items-center gap-2">
+                    {monthLabelText} ({selectedYear}) Overview
+                    <TrendingUp size={16} className="text-blue-600" />
+                  </p>
+                  <h3 className="text-4xl font-semibold text-slate-900 leading-none tracking-tighter tabular-nums">
+                    {userMonthPoints.toLocaleString()} /{' '}
+                    <span className="font-black text-slate-300">{monthTargetBase.toLocaleString()}</span>
+                  </h3>
+                  <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-[0.1em]">
+                    Points Earned <span className="text-black font-black">vs</span> Monthly Baseline
+                  </p>
+                </div>
+
+                <div className="flex gap-2">
+                  <div className="shadow-sm bg-slate-950 text-white px-6 py-4 rounded-xl flex flex-col items-center justify-center min-w-[100px]">
+                    <span className="text-3xl font-semibold leading-none tabular-nums">
+                      {monthProgressPct.toFixed(1)}%
+                    </span>
+                    <span className="text-[8px] uppercase font-semibold opacity-60 mt-1 tracking-widest">
+                      Efficiency
+                    </span>
+                  </div>
+                  <div className="shadow-sm border-[2px] border-slate-950 text-slate-950 px-6 py-4 rounded-xl flex flex-col items-center justify-center min-w-[100px]">
+                    <span className="text-3xl font-semibold leading-none tabular-nums">{userMonthPoints}</span>
+                    <span className="text-[8px] uppercase font-semibold opacity-40 mt-1 tracking-widest">
+                      Points
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="w-full h-6 bg-slate-100 rounded-full overflow-hidden border border-slate-200 p-0.5 shadow-sm">
+                <div
+                  className="h-full bg-gradient-to-r from-slate-950 to-blue-700 rounded-full"
+                  style={{ width: `${Math.min(Math.max(monthProgressPct, 0), 100)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* 3. Data Matrix Module (Static Dark Calendar + Finance/Yield Cards) */}
+            <div className="grid grid-cols-2 gap-6 mb-8 items-start">
+              {/* Left: Static Dark Calendar View (Matches CalendarView.tsx theme="dark" exactly, zero handlers) */}
+              {(() => {
+                const yr = parseInt(selectedYear, 10);
+                const mo = parseInt(selectedMonth, 10) - 1;
+                const firstWeekday = new Date(yr, mo, 1).getDay();
+                const monthPrefix = `${selectedYear}-${selectedMonth}`;
+                const dayPts: Record<number, number> = {};
+                const goalDays = new Set<number>();
+                entries.forEach(e => {
+                  const ed = e.fromDate || e.toDate;
+                  if (ed && ed.startsWith(monthPrefix)) {
+                    const dn = parseInt(ed.split('-')[2], 10);
+                    if (!Number.isNaN(dn)) dayPts[dn] = (dayPts[dn] || 0) + (e.points || 0);
+                  }
+                });
+                goals.forEach(g => {
+                  if (g.achievedAt && g.achievedAt.startsWith(monthPrefix)) {
+                    const dn = parseInt(g.achievedAt.split('-')[2], 10);
+                    if (!Number.isNaN(dn)) goalDays.add(dn);
+                  }
+                });
+                const blanks = Array.from({ length: firstWeekday }, (_, i) => i);
+                const daysArr = Array.from({ length: daysInMonthCount }, (_, i) => i + 1);
+                const handleLiteMonthStep = (delta: number) => {
+                  const next = new Date(yr, mo + delta, 1);
+                  const nextM = String(next.getMonth() + 1).padStart(2, '0');
+                  const nextY = String(next.getFullYear());
+                  setSelectedMonth(nextM);
+                  setSelectedYear(nextY);
+                  setSelectedDate(`${nextY}-${nextM}-01`);
+                };
+                return (
+                  <div className="bg-slate-800/80 rounded-2xl border border-slate-700/60 overflow-hidden">
+                    <div className="rounded-2xl shadow-sm p-6 bg-slate-800/80 border border-slate-700/80 text-white">
+                      <div className="flex items-center justify-between mb-6">
+                        <Calendar className="text-blue-500" size={30} />
+                        <h3 className="text-lg font-bold text-white">
+                          {monthLabelText} {selectedYear}
+                        </h3>
+                        <div className="flex gap-2 text-white">
+                          <button
+                            type="button"
+                            onClick={() => handleLiteMonthStep(-1)}
+                            aria-label="Previous month"
+                            className="p-2 rounded-lg hover:bg-slate-700"
+                          >
+                            <ChevronLeft size={20} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleLiteMonthStep(1)}
+                            aria-label="Next month"
+                            className="p-2 rounded-lg hover:bg-slate-700"
+                          >
+                            <ChevronRight size={20} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1">
+                        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
+                          <div
+                            key={d}
+                            className="text-center text-[10px] font-bold uppercase py-2 text-slate-400"
+                          >
+                            {d}
+                          </div>
+                        ))}
+                        {blanks.map(b => (
+                          <div key={`e-${b}`} />
+                        ))}
+                        {daysArr.map(day => {
+                          const points = dayPts[day] || 0;
+                          const hasAchievedGoal = goalDays.has(day);
+                          const badgeClass = hasAchievedGoal
+                            ? 'bg-white/20 text-white'
+                            : points < 0
+                              ? 'bg-red-900/50 text-red-300'
+                              : 'bg-blue-900/50 text-blue-300';
+                          return (
+                            <div
+                              key={day}
+                              className={`relative min-h-[50px] rounded-xl flex flex-col items-center justify-center ${
+                                hasAchievedGoal ? 'bg-emerald-500/50 text-white' : 'text-slate-200'
+                              }`}
+                            >
+                              <span className="text-sm font-bold">{day}</span>
+                              {points !== 0 && (
+                                <span className={`text-[9px] font-black mt-1 px-1 rounded ${badgeClass}`}>
+                                  {points > 0 ? `+${points}` : points}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Right: Exact Yield & Finance Card Stack (Static, zero click/hover) */}
+              <div className="space-y-3 flex flex-col h-full">
+                <div className="p-5 border-[2px] border-slate-950 rounded-xl bg-white flex flex-col justify-center relative overflow-hidden shadow-lg">
+                  <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                    <Zap size={40} />
+                  </div>
+                  <p className="text-[9px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest">
+                    Month Net Yield
+                  </p>
+                  <p className="text-3xl font-bold text-slate-950 tracking-tighter tabular-nums">
+                    {userMonthPoints.toLocaleString()} PTS
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-4 bg-white border-[2px] border-slate-950 rounded-xl flex flex-col justify-between relative overflow-hidden shadow-lg">
+                    <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                      <Award size={40} />
+                    </div>
+                    <p className="text-[8px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest relative z-10">
+                      <Award size={10} className="text-blue-500 inline mr-1" /> Yearly Points
+                    </p>
+                    <p className="text-lg font-semibold text-slate-950 relative z-10 tabular-nums">
+                      {yearPoints.toLocaleString()}
+                    </p>
+                  </div>
+
+                  <div className="p-4 bg-white border-[2px] border-slate-950 rounded-xl flex flex-col justify-between relative overflow-hidden shadow-lg">
+                    <div className="absolute top-0 right-0 p-2 opacity-10 text-slate-900 pointer-events-none">
+                      <Target size={40} />
+                    </div>
+                    <p className="text-[8px] font-semibold uppercase text-slate-400 mb-0.5 tracking-widest relative z-10">
+                      <Target size={10} className="text-purple-500 inline mr-1" /> Yearly Goals
+                    </p>
+                    <p className="text-lg font-semibold text-slate-950 relative z-10 tabular-nums">
+                      {yearGoalsAchievedCount}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div
+                    className={`p-5 border-[2px] rounded-xl flex flex-col justify-center relative overflow-hidden shadow-lg bg-white ${
+                      isNegative ? 'border-red-500' : 'border-emerald-500'
+                    }`}
+                  >
+                    <div
+                      className={`absolute top-0 right-0 p-2 opacity-10 pointer-events-none ${
+                        isNegative ? 'text-red-900' : 'text-emerald-900'
+                      }`}
+                    >
+                      <Landmark size={40} />
+                    </div>
+                    <p
+                      className={`text-[9px] font-semibold uppercase mb-0.5 tracking-widest ${
+                        isNegative ? 'text-red-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      Month Net Amount
+                    </p>
+                    <p
+                      className={`text-3xl [overflow-wrap:anywhere] font-bold tracking-tighter tabular-nums ${
+                        isNegative ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {isNegative ? '- ' : '+ '}
+                      {selectedMonthSummary.currency} {Math.abs(netAmount).toLocaleString()}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="shadow-lg p-4 [overflow-wrap:anywhere] rounded-lg flex flex-col justify-between relative overflow-hidden bg-red-50/50 border border-red-100">
+                      <div className="absolute top-0 right-0 p-2 opacity-10 text-red-900 pointer-events-none">
+                        <Banknote size={40} />
+                      </div>
+                      <p className="text-[8px] font-semibold uppercase text-red-500 mb-0.5 tracking-widest relative z-10">
+                        <Banknote size={10} className="inline mr-1" /> Debit
+                      </p>
+                      <p className="text-lg font-semibold text-red-600 relative z-10 tabular-nums">
+                        {selectedMonthSummary.currency} {totalDebitAmt.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="shadow-lg p-4 [overflow-wrap:anywhere] rounded-lg flex flex-col justify-between relative overflow-hidden bg-emerald-50/50 border border-emerald-100">
+                      <div className="absolute top-0 right-0 p-2 opacity-10 text-emerald-900 pointer-events-none">
+                        <Banknote size={40} />
+                      </div>
+                      <p className="text-[8px] font-semibold uppercase text-emerald-600 mb-0.5 tracking-widest relative z-10">
+                        <Banknote size={10} className="inline mr-1" /> Credit
+                      </p>
+                      <p className="text-lg font-semibold text-emerald-600 relative z-10 tabular-nums">
+                        {selectedMonthSummary.currency} {totalCreditAmt.toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Monthly Variance Projection (Matches Original UI, static SVG) */}
+            <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+              <ChartLine size={16} strokeWidth={3} className="text-purple-600" />
+              Monthly Variance Projection
+            </h3>
+
+            {(() => {
+              const graphPts = getGraphDataForMonth();
+              const maxPts = Math.max(...graphPts.map(d => d.points), 100);
+              const w = 800;
+              const h = 240;
+              const pad = 40;
+              const denom = Math.max(graphPts.length - 1, 1);
+              const tickStep = Math.max(1, Math.ceil(graphPts.length / 10));
+              const pts = graphPts.map((d, i) => ({
+                ...d,
+                idx: i,
+                x: pad + (i * (w - pad * 2)) / denom,
+                y: h - pad - (d.points * (h - pad * 2)) / maxPts,
+              }));
+              const line = pts.map(p => `${p.x},${p.y}`).join(' ');
+              return (
+                <div className="mb-8 border border-slate-100 py-2 rounded-xl shadow-md bg-slate-50/50 relative">
+                  <div className="flex items-center justify-between px-4 mb-4">
+                    <ChartNetwork size={16} className="text-purple-400" />
+                    <span className="flex-1 text-[8px] pl-1 font-bold uppercase tracking-[0.3em] text-slate-400">
+                      Yield Trajectory ({monthLabelText} {selectedYear})
+                    </span>
+                    <div className="text-[7px] text-slate-100 uppercase tracking-widest bg-slate-600/60 px-2 py-0.5 rounded-full">
+                      1 Day = 100 Points
+                    </div>
+                  </div>
+
+                  <div className="w-full">
+                    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto block">
+                      <defs>
+                        <linearGradient id="liteMonthLineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                          <stop offset="0%" stopColor="#3b82f6" />
+                          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+                        </linearGradient>
+                      </defs>
+                      <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="#e2e8f0" strokeWidth="1" />
+                      <path
+                        d={`M ${pad},${h - pad} L ${line} L ${w - pad},${h - pad} Z`}
+                        fill="url(#liteMonthLineGrad)"
+                        opacity="0.1"
+                      />
+                      <polyline
+                        fill="none"
+                        stroke="#3b82f6"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={line}
+                      />
+                      {pts.map(p => {
+                        const achievedGoals = p.achievedGoals || [];
+                        const hasGoals = achievedGoals.length > 0;
+                        return (
+                          <g key={p.fullDate}>
+                            <circle cx={p.x} cy={p.y} r="4" fill={hasGoals ? '#10b981' : '#3b82f6'} />
+                            {(p.points > 0 || p.idx % tickStep === 0) && (
+                              <text
+                                x={p.x}
+                                y={p.y - 10}
+                                textAnchor="middle"
+                                fontSize="9"
+                                className="fill-blue-600 font-bold"
+                              >
+                                {p.points}
+                              </text>
+                            )}
+                            {hasGoals && (
+                              <g>
+                                <circle
+                                  cx={p.x}
+                                  cy={p.y}
+                                  r="8"
+                                  fill="none"
+                                  stroke="#10b981"
+                                  strokeWidth="1"
+                                  strokeDasharray="2 1"
+                                />
+                                <text
+                                  x={p.x}
+                                  y={p.y - 20}
+                                  textAnchor="middle"
+                                  className="fill-emerald-500 text-[14px] font-black"
+                                >
+                                  ★
+                                </text>
+                                {showLabels && (
+                                  <text
+                                    x={p.x}
+                                    y={p.y - 33 - (achievedGoals.length - 1) * 11}
+                                    textAnchor="middle"
+                                    style={{
+                                      paintOrder: 'stroke',
+                                      strokeLinejoin: 'round',
+                                      stroke: 'white',
+                                      strokeWidth: '3px',
+                                    }}
+                                    className="fill-emerald-600 text-[10px] font-extrabold tracking-tight"
+                                  >
+                                    {achievedGoals
+                                      .slice()
+                                      .reverse()
+                                      .map((g, gi) => (
+                                        <tspan key={g.id || gi} x={p.x} dy={gi === 0 ? 0 : '11px'}>
+                                          {g.name}
+                                        </tspan>
+                                      ))}
+                                  </text>
+                                )}
+                              </g>
+                            )}
+                            {(p.idx % tickStep === 0 || p.idx === pts.length - 1) && (
+                              <text
+                                x={p.x}
+                                y={h - 15}
+                                textAnchor="middle"
+                                fontSize="10"
+                                className="fill-gray-500 font-mono font-bold"
+                              >
+                                {p.day}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+
+                  {/* Single-Row Selected Month Summary Table (Exact Original Style) */}
+                  <div className="px-3 pt-2">
+                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-900 text-white">
+                            <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest">Month</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Active</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Logs</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Yield Pts</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Efficiency</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-center">Goals</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Debit</th>
+                            <th className="px-2 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Credit</th>
+                            <th className="px-2.5 py-1.5 text-[7px] font-semibold uppercase tracking-widest text-right">Net Flow</th>
+                          </tr>
+                        </thead>
+                        <tbody className="text-[8.5px] tabular-nums">
+                          <tr className="bg-white">
+                            <td className="px-2.5 py-1.5 font-bold text-slate-900">{selectedMonthSummary.monthLabel}</td>
+                            <td className="px-2 py-1.5 text-center text-slate-600">
+                              {selectedMonthSummary.activeDays}/{selectedMonthSummary.totalDays}
+                            </td>
+                            <td className="px-2 py-1.5 text-center text-slate-700 font-medium">
+                              {selectedMonthSummary.logsCount}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-bold text-slate-950">
+                              {selectedMonthSummary.points.toLocaleString()}
+                            </td>
+                            <td className="px-2 py-1.5 text-center">
+                              <span
+                                className={`font-semibold ${
+                                  selectedMonthSummary.pct >= 80
+                                    ? 'text-emerald-600'
+                                    : selectedMonthSummary.pct >= 40
+                                      ? 'text-blue-600'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                {selectedMonthSummary.pct.toFixed(1)}%
+                              </span>
+                            </td>
+                            <td className="px-2 py-1.5 text-center font-semibold text-emerald-600">
+                              {selectedMonthSummary.achievedGoals.length > 0
+                                ? `${selectedMonthSummary.achievedGoals.length} ★`
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-red-600">
+                              {selectedMonthSummary.debit > 0
+                                ? `-${selectedMonthSummary.currency}${selectedMonthSummary.debit.toLocaleString()}`
+                                : '—'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-emerald-600">
+                              {selectedMonthSummary.credit > 0
+                                ? `+${selectedMonthSummary.currency}${selectedMonthSummary.credit.toLocaleString()}`
+                                : '—'}
+                            </td>
+                            <td
+                              className={`px-2.5 py-1.5 text-right font-bold ${
+                                selectedMonthSummary.net < 0
+                                  ? 'text-red-600'
+                                  : selectedMonthSummary.net > 0
+                                    ? 'text-emerald-600'
+                                    : 'text-slate-400'
+                              }`}
+                            >
+                              {selectedMonthSummary.debit > 0 || selectedMonthSummary.credit > 0
+                                ? `${selectedMonthSummary.net < 0 ? '-' : '+'}${selectedMonthSummary.currency}${Math.abs(
+                                    selectedMonthSummary.net
+                                  ).toLocaleString()}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 5. Progression Frequency Index (Static Lightweight SVG Heatmap) */}
+            {(() => {
+              const yearNum = parseInt(selectedYear, 10);
+              const monthNum = parseInt(selectedMonth, 10);
+              const isLeap = (yearNum % 4 === 0 && yearNum % 100 !== 0) || yearNum % 400 === 0;
+              const totalYearDays = isLeap ? 366 : 365;
+              const daysInMonths = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+              let daysPassed = 0;
+              for (let i = 0; i < monthNum; i++) daysPassed += daysInMonths[i];
+              const daysLeft = Math.max(0, totalYearDays - daysPassed);
+
+              const dayData: Record<string, { pts: number; count: number; hasGoal: boolean }> = {};
+              entries.forEach(e => {
+                const d = e.fromDate || e.toDate;
+                if (d && d.startsWith(`${selectedYear}-`)) {
+                  if (!dayData[d]) dayData[d] = { pts: 0, count: 0, hasGoal: false };
+                  dayData[d].pts += e.points || 0;
+                  dayData[d].count += 1;
+                }
+              });
+              goals.forEach(g => {
+                if (g.achievedAt && g.achievedAt.startsWith(`${selectedYear}-`)) {
+                  if (!dayData[g.achievedAt]) dayData[g.achievedAt] = { pts: 0, count: 0, hasGoal: false };
+                  dayData[g.achievedAt].hasGoal = true;
+                }
+              });
+
+              const maxMonthIdx = monthNum - 1;
+              const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const weekdayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+              const jan1 = new Date(yearNum, 0, 1);
+              const startOfGrid = new Date(jan1);
+              startOfGrid.setDate(jan1.getDate() - jan1.getDay());
+              const runner = new Date(startOfGrid);
+
+              const cellSize = 12;
+              const gap = 2;
+              const pitch = cellSize + gap;
+              const leftGutter = 32;
+              const topGutter = 16;
+
+              const monthLabels: Array<{ x: number; label: string }> = [];
+              const cells: Array<{ x: number; y: number; fill: string; stroke: string; key: string }> = [];
+              let prevMonth = -1;
+
+              for (let wIdx = 0; wIdx < 53; wIdx++) {
+                let firstMonthInWeek: number | null = null;
+                let fallbackMonth = runner.getMonth();
+                for (let dIdx = 0; dIdx < 7; dIdx++) {
+                  const isCurrentYear = runner.getFullYear() === yearNum;
+                  const mIdx = runner.getMonth();
+                  if (isCurrentYear && firstMonthInWeek === null) firstMonthInWeek = mIdx;
+                  const mStr = String(mIdx + 1).padStart(2, '0');
+                  const dStr = String(runner.getDate()).padStart(2, '0');
+                  const key = `${runner.getFullYear()}-${mStr}-${dStr}`;
+                  if (isCurrentYear) {
+                    const info = dayData[key];
+                    const isFutureMonth = mIdx > maxMonthIdx;
+                    let fill = 'rgba(229,231,235,0.6)';
+                    let stroke = 'rgba(209,213,219,0.25)';
+                    if (!isFutureMonth && info && (info.count > 0 || info.hasGoal)) {
+                      if (info.hasGoal) {
+                        fill =
+                          info.pts >= 100
+                            ? '#059669'
+                            : info.pts >= 60
+                              ? 'rgba(16,185,129,0.75)'
+                              : info.pts >= 30
+                                ? 'rgba(16,185,129,0.45)'
+                                : 'rgba(16,185,129,0.20)';
+                        stroke = 'rgba(16,185,129,0.18)';
+                      } else {
+                        fill =
+                          info.pts >= 100
+                            ? '#4f46e5'
+                            : info.pts >= 60
+                              ? 'rgba(99,102,241,0.75)'
+                              : info.pts >= 30
+                                ? 'rgba(99,102,241,0.45)'
+                                : 'rgba(99,102,241,0.20)';
+                        stroke = 'rgba(99,102,241,0.18)';
+                      }
+                    }
+                    cells.push({
+                      x: leftGutter + wIdx * pitch,
+                      y: topGutter + dIdx * pitch,
+                      fill,
+                      stroke,
+                      key,
+                    });
+                  }
+                  runner.setDate(runner.getDate() + 1);
+                }
+                const weekMonth = firstMonthInWeek !== null ? firstMonthInWeek : fallbackMonth;
+                if (wIdx === 0 || prevMonth !== weekMonth) {
+                  monthLabels.push({ x: leftGutter + wIdx * pitch, label: monthNames[weekMonth].toUpperCase() });
+                }
+                prevMonth = weekMonth;
+              }
+              const hmW = leftGutter + 53 * pitch - gap;
+              const hmH = topGutter + 7 * pitch - gap;
+              const pct = (yearPoints / (365 * 100)) * 100;
+              const grade = pct >= 85 ? 'S' : pct >= 60 ? 'A' : pct >= 35 ? 'B' : pct >= 15 ? 'C' : 'D';
+
+              return (
+                <div className="mb-8 w-full">
+                  <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                    <ClipboardList size={16} className="text-indigo-600" />
+                    Progression Frequency Index ({selectedYear})
+                  </h3>
+
+                  <div className="border border-slate-100 p-2.5 rounded-xl bg-slate-100/50 shadow-[0px_0px_12px_1px_rgba(0,_0,_0,_0.1)] w-full">
+                    <div className="grid grid-cols-3 items-center w-full text-[9px] font-medium whitespace-nowrap mb-2">
+                      <div className="flex items-center gap-1 justify-start">
+                        <Grid3x3 size={16} className="text-indigo-400 font-bold" />
+                        <span className="text-gray-500 font-bold">Annual Journey Heatmap</span>
+                      </div>
+                      <div className="text-center font-bold text-indigo-500 tracking-wider">{`( ${selectedYear} )`}</div>
+                      <div className="text-right tabular-nums text-slate-600">
+                        <span className="text-indigo-500 font-bold">{String(daysLeft).padStart(3, '0')}</span>
+                        <span className="font-bold"> / {totalYearDays}</span> Days Left
+                      </div>
+                    </div>
+
+                    <svg viewBox={`0 0 ${hmW} ${hmH}`} className="w-full h-auto block my-1">
+                      {monthLabels.map(ml => (
+                        <text
+                          key={`${ml.label}-${ml.x}`}
+                          x={ml.x}
+                          y={10}
+                          fontSize="8"
+                          fontWeight="900"
+                          letterSpacing="0.06em"
+                          fill="#4f46e5"
+                        >
+                          {ml.label}
+                        </text>
+                      ))}
+                      {weekdayNames.map((wd, idx) => (
+                        <text
+                          key={wd}
+                          x={leftGutter - 5}
+                          y={topGutter + idx * pitch + cellSize - 2.5}
+                          textAnchor="end"
+                          fontSize="7.5"
+                          fontWeight="900"
+                          letterSpacing="0.08em"
+                          fill="#9ca3af"
+                        >
+                          {wd}
+                        </text>
+                      ))}
+                      {cells.map(c => (
+                        <rect
+                          key={c.key}
+                          x={c.x}
+                          y={c.y}
+                          width={cellSize}
+                          height={cellSize}
+                          rx="2"
+                          fill={c.fill}
+                          stroke={c.stroke}
+                          strokeWidth="0.5"
+                        />
+                      ))}
+                    </svg>
+
+                    <div className="mt-1 pt-1 border-t border-slate-100 grid grid-cols-3 items-center w-full text-[9px] text-gray-500 font-medium whitespace-nowrap">
+                      <div className="flex items-center gap-1 justify-start font-bold">
+                        <span className="text-gray-400">Less Active </span>
+                        <div className="w-3 h-3 rounded-[2px] bg-gray-200/60 shrink-0" />
+                        <div className="w-3 h-3 rounded-[2px] bg-indigo-500/20 shrink-0" />
+                        <div className="w-3 h-3 rounded-[2px] bg-indigo-500/45 shrink-0" />
+                        <div className="w-3 h-3 rounded-[2px] bg-indigo-500/75 shrink-0" />
+                        <div className="w-3 h-3 rounded-[2px] bg-indigo-600 shrink-0" />
+                        <span className="text-gray-400"> More Active</span>
+                      </div>
+                      <div className="text-center tracking-wider">
+                        <span>Classification: </span>
+                        <span className="text-indigo-600 font-bold">{rankSpaceName}</span>
+                      </div>
+                      <div className="text-right tabular-nums text-slate-500">
+                        <div className="inline-block bg-indigo-100/60 rounded-full p-0.5 px-3">
+                          <span className="text-indigo-600 font-bold">{grade}</span>
+                          <span> : Grade</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 6. Strategic Objectives (4-Col Grid Matching Original) */}
+            <div className="mb-8">
+              <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                <Target size={16} className="text-green-600" />
+                Strategic Objectives
+                <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                  ({reportGoals.filter(g => !!g.achievedAt).length}/{reportGoals.length} ACHIEVED)
+                </span>
+              </h3>
+              <div className="grid grid-cols-4 gap-2.5">
+                {[...reportGoals]
+                  .sort((a, b) => {
+                    const aAch = !!a.achievedAt;
+                    const bAch = !!b.achievedAt;
+                    if (aAch && !bAch) return -1;
+                    if (!aAch && bAch) return 1;
+                    if (aAch && bAch) {
+                      const cmp = String(a.achievedAt).localeCompare(String(b.achievedAt));
+                      if (cmp !== 0) return cmp;
+                    }
+                    return (a.name || '').localeCompare(b.name || '');
+                  })
+                  .map(g => {
+                    const isAchieved = !!g.achievedAt;
+                    return (
+                      <div
+                        key={g.id}
+                        className={`relative p-2.5 border rounded-xl flex flex-col justify-between min-h-[78px] shadow-sm ${
+                          isAchieved
+                            ? 'border-emerald-300/90 bg-gradient-to-br from-emerald-50/60 to-white'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span
+                            className={`text-[7px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                              isAchieved
+                                ? 'text-emerald-700 bg-emerald-100/70 border-emerald-200'
+                                : 'text-rose-600 bg-rose-50 border-rose-200'
+                            }`}
+                          >
+                            {g.code}
+                          </span>
+                          <span className="text-[10px] font-black text-slate-950 tabular-nums">+{g.points}</span>
+                        </div>
+                        <p className="text-[10px] font-bold text-slate-950 leading-snug line-clamp-2 mb-1.5 uppercase tracking-tight">
+                          {g.name}
+                        </p>
+                        <div className="pt-1.5 mt-auto border-t border-slate-100 flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[7px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                              isAchieved ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {isAchieved ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                            {isAchieved ? formatDateDDMMYYYY(g.achievedAt) : 'PENDING'}
+                          </span>
+                          {isAchieved && <Star size={10} className="text-emerald-500 fill-emerald-500 shrink-0" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                {reportGoals.length === 0 && (
+                  <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm col-span-full p-6 text-center text-[9px] font-medium text-slate-300 italic">
+                    No objectives recorded.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 7. Participation Matrix (5-Col Grid Matching Original) */}
+            <div className="mb-8">
+              <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 mb-3 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2">
+                <Zap size={16} className="text-blue-600" />
+                Participation Matrix
+                <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                  ({activitySummary.length} Categories)
+                </span>
+              </h3>
+              <div className="grid grid-cols-5 gap-2">
+                {activitySummary.map(item => {
+                  const hasGoal = goals && goals.some(g => g.code === item.code);
+                  return (
+                    <div
+                      key={item.code}
+                      className={`relative p-2 border rounded-lg flex flex-col justify-between min-h-[60px] shadow-md bg-white ${
+                        hasGoal ? 'border-emerald-300' : 'border-slate-100'
+                      }`}
+                    >
+                      <div className="flex justify-between items-start mb-0.5">
+                        <span className="text-[7px] font-bold uppercase px-1 py-0.25 rounded border text-blue-600 bg-blue-50 border-blue-100">
+                          {item.code}
+                        </span>
+                        <span className="text-[10px] font-black text-slate-950">+{item.totalPoints}</span>
+                      </div>
+                      <div className="pr-4">
+                        <p className="text-[9px] font-medium text-slate-950 uppercase truncate mb-0.25">{item.name}</p>
+                        <p className="text-[6px] font-semibold text-slate-400 uppercase tracking-widest">
+                          Logs: {item.count}
+                        </p>
+                      </div>
+                      {hasGoal && (
+                        <div className="absolute bottom-1 right-1 text-emerald-500">
+                          <Star size={10} color="#10b981" fill="#10b981" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {activitySummary.length === 0 && (
+                  <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm col-span-full p-6 text-center text-[9px] font-medium text-slate-300 italic">
+                    No summary data.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 8. Chronological Log Diary (Matches Original Table UI, static & capped at 60 rows) */}
+            {(() => {
+              const LITE_LOG_LIMIT = 60;
+              const flatEntries = liteShowAllLogs ? currentMonthEntries : currentMonthEntries.slice(0, LITE_LOG_LIMIT);
+              const grouped: Record<string, ActivityEntry[]> = {};
+              flatEntries.forEach(e => {
+                const k = e.fromDate || e.toDate;
+                if (!grouped[k]) grouped[k] = [];
+                grouped[k].push(e);
+              });
+              const dateKeys = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
+              const hasMore = !liteShowAllLogs && currentMonthEntries.length > LITE_LOG_LIMIT;
+              const totalCols = 3 + (hasAttachmentsInReport ? 1 : 0) + (hasTransactionsInReport ? 1 : 0) + 1;
+
+              return (
+                <div className="mb-8">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-tighter text-slate-950 border-l-[3px] border-slate-950 pl-2 flex items-center gap-2 whitespace-nowrap">
+                      <NotebookText size={16} className="text-pink-600" />
+                      Chronological Log Diary
+                      <span className="text-[9px] font-semibold text-slate-400 tracking-wider">
+                        ({currentMonthEntries.length} LOGS)
+                      </span>
+                    </h3>
+                    {currentMonthEntries.length > LITE_LOG_LIMIT && (
+                      <span className="text-[8px] font-semibold text-slate-400 uppercase tracking-wider">
+                        Showing {flatEntries.length} of {currentMonthEntries.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
+                    <table className="w-full text-left border-collapse table-fixed">
+                      <colgroup>
+                        <col className="w-24" />
+                        <col className="w-12" />
+                        <col />
+                        {hasAttachmentsInReport && <col className="w-16" />}
+                        {hasTransactionsInReport && <col className="w-20" />}
+                        <col className="w-14" />
+                      </colgroup>
+                      <thead>
+                        <tr className="bg-slate-950 text-white">
+                          <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                            Timestamp
+                          </th>
+                          <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                            Code
+                          </th>
+                          <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-left">
+                            Entry Details
+                          </th>
+                          {hasAttachmentsInReport && (
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-center">
+                              QR
+                            </th>
+                          )}
+                          {hasTransactionsInReport && (
+                            <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-right">
+                              Account
+                            </th>
+                          )}
+                          <th className="px-4 py-2 text-[7px] font-semibold uppercase tracking-widest text-center">
+                            Pts
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-50">
+                        {dateKeys.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={totalCols}
+                              className="p-6 text-center text-[9px] font-medium text-slate-300 italic"
+                            >
+                              No records found.
+                            </td>
+                          </tr>
+                        ) : (
+                          dateKeys.map(dateStr => {
+                            const dayLogs = grouped[dateStr];
+                            const dayPts = dayLogs.reduce((s, x) => s + (x.points || 0), 0);
+                            const dayDebit = dayLogs.reduce((s, x) => s + (x.debit || 0), 0);
+                            const dayCredit = dayLogs.reduce((s, x) => s + (x.credit || 0), 0);
+                            const dayCurr = getCurrencySymbol(getAggregateCurrencyDisplay(dayLogs));
+                            const achievedToday = goals.some(g => g.achievedAt === dateStr);
+
+                            return (
+                              <React.Fragment key={dateStr}>
+                                <tr className="bg-slate-100/50 border-y border-slate-100">
+                                  <td colSpan={totalCols} className="px-4 py-1.5">
+                                    <div className="flex justify-between items-center gap-2">
+                                      <span className="text-[10px] font-semibold text-slate-950 tracking-[0.05em] uppercase flex items-center gap-2 rounded-full px-3.5 py-0.5 bg-white shadow-[0px_0px_8px_0px_rgba(0,_0,_0,_0.08)]">
+                                        <Clock size={10} className="text-blue-500" />
+                                        {new Date(dateStr).toLocaleDateString('en-GB', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                        })}
+                                        <span className="text-gray-600/75">{` (${new Date(dateStr).toLocaleDateString('en-GB', { weekday: 'long' })})`}</span>
+                                        {achievedToday && (
+                                          <Star size={10} className="text-amber-500 fill-amber-500" />
+                                        )}
+                                      </span>
+                                      <span className="text-[7px] font-semibold text-slate-400 uppercase tracking-widest px-2 py-0.5 rounded-full bg-white shadow-[0px_0px_8px_0px_rgba(0,_0,_0,_0.08)] flex items-center gap-2">
+                                        <span>
+                                          Debit:{' '}
+                                          <span className="text-red-600 font-bold">
+                                            -{dayDebit} {dayCurr}
+                                          </span>
+                                        </span>
+                                        <span className="text-slate-300">|</span>
+                                        <span>
+                                          Credit:{' '}
+                                          <span className="text-emerald-600 font-bold">
+                                            +{dayCredit} {dayCurr}
+                                          </span>
+                                        </span>
+                                        <span className="text-slate-300">|</span>
+                                        <span>
+                                          DAY YIELD: <span className="text-slate-950">{dayPts} PTS</span>
+                                        </span>
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {dayLogs.map(e => {
+                                  const isGoal = isGoalEntry(e);
+                                  const hasDescription = !!(e.description && e.description.trim().length > 0);
+                                  const hasQR = !!(e.attachment && hasAttachmentsInReport);
+                                  const hasTransaction = (e.debit! > 0 || e.credit! > 0) && hasTransactionsInReport;
+                                  const qrSize = hasQR && (!hasTransaction || hasDescription) ? 55 : 42;
+                                  const shouldExpandDesc = hasAttachmentsInReport && !hasQR;
+                                  return (
+                                    <tr key={e.id} className="align-top">
+                                      <td className="px-4 py-2 text-[9px] font-semibold text-slate-900 whitespace-nowrap leading-tight text-left">
+                                        {e.isLongEvent ? (
+                                          <>
+                                            {e.fromTime || e.toTime}{' '}
+                                            <span className="text-gray-600/75">To</span>{' '}
+                                            {e.toTime || e.fromTime}
+                                          </>
+                                        ) : (
+                                          e.fromTime || e.toTime
+                                        )}
+                                      </td>
+                                      <td className="px-2 py-2 text-left">
+                                        <span
+                                          className={`text-[7px] font-semibold uppercase px-1.5 py-0.5 rounded border ${
+                                            isGoal
+                                              ? 'text-emerald-700 bg-emerald-50 border-emerald-300'
+                                              : 'text-blue-600 bg-blue-50 border-blue-100'
+                                          }`}
+                                        >
+                                          {e.code}
+                                        </span>
+                                      </td>
+                                      <td colSpan={shouldExpandDesc ? 2 : 1} className="px-4 py-2 text-left">
+                                        <p className="text-[10px] font-semibold leading-tight text-slate-950 mb-1 uppercase tracking-tighter flex items-center gap-1 justify-start">
+                                          {isGoal && <Star size={8} className="text-amber-500 fill-amber-500" />}
+                                          {e.name}
+                                        </p>
+                                        {hasDescription && (
+                                          <p className="text-[8px] leading-normal whitespace-pre-wrap border-l pl-2 mt-1 text-left text-slate-600 border-slate-200">
+                                            {e.description}
+                                          </p>
+                                        )}
+                                      </td>
+                                      {hasAttachmentsInReport && !shouldExpandDesc && (
+                                        <td className="px-1 py-1 text-center">
+                                          <div className="flex flex-col items-center justify-center">
+                                            <a
+                                              href={e.attachment}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title={`Open link: ${e.attachment}`}
+                                              className="inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50"
+                                            >
+                                              <QRCodeSVG value={e.attachment} size={qrSize} level="M" />
+                                            </a>
+                                          </div>
+                                        </td>
+                                      )}
+                                      {hasTransactionsInReport && (
+                                        <td className="px-4 py-2 text-[8px] font-semibold whitespace-pre-wrap text-right tabular-nums">
+                                          {hasTransaction ? (
+                                            <>
+                                              {e.debit! > 0 && (
+                                                <span className="text-red-600">
+                                                  -{e.debit}
+                                                  {getCurrencySymbol(e.moneyCode)}
+                                                </span>
+                                              )}
+                                              {e.credit! > 0 && (
+                                                <span className="text-emerald-600 ml-1">
+                                                  +{e.credit}
+                                                  {getCurrencySymbol(e.moneyCode)}
+                                                </span>
+                                              )}
+                                            </>
+                                          ) : null}
+                                        </td>
+                                      )}
+                                      <td className="px-4 py-2 text-center text-[10px] font-semibold text-slate-950 tabular-nums">
+                                        {new Intl.NumberFormat('en-US', { signDisplay: 'always' }).format(
+                                          Number(e.points) || 0
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                    {hasMore && (
+                      <div className="p-2.5 text-center border-t border-slate-200 bg-slate-50 no-print">
+                        <button
+                          type="button"
+                          onClick={() => setLiteShowAllLogs(true)}
+                          className="px-3.5 py-1.5 rounded-lg bg-slate-950 text-white text-[9px] font-bold uppercase tracking-wider"
+                        >
+                          Show all {currentMonthEntries.length} logs
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 9. Verified Footer Module (Matches Original) */}
+            <div className="mt-auto pt-3 border-t-2 border-slate-900 flex items-center justify-between gap-6">
+              <div className="flex-1 space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center">
+                    <BadgeCheck size={22} strokeWidth={2.5} className="text-emerald-400" />
+                  </div>
+                  <div>
+                    <p className="m-0 text-[7px] font-medium text-slate-500 uppercase tracking-widest">
+                      SoloDiary • EST 2026
+                    </p>
+                    <h4 className="m-0 text-[10px] font-semibold uppercase tracking-tight text-slate-900 leading-none">
+                      Verified Transcript
+                    </h4>
+                  </div>
+                </div>
+                <p className="text-[7.5px] text-slate-600 leading-relaxed m-0 border-l-2 border-slate-200 pl-2 italic">
+                  This SoloDiary report for {userName.toUpperCase()} is a verified digital record. Scan the official QR
+                  code to visit our platform to initialize your own secure system archive.
+                </p>
+                <div className="pt-0 flex items-center gap-1">
+                  <span className="text-[7px] font-semibold text-slate-900 uppercase">Authorized Signatory:</span>
+                  <span className="text-[8px] font-medium text-slate-700 border-b border-slate-300 px-2 min-w-[80px]">
+                    {userName.toUpperCase()}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center gap-1 shrink-0">
+                <div className="qr-frame p-1 flex items-center justify-center bg-white border border-slate-200 rounded-none shadow-sm">
+                  <a
+                    href="https://solo-diary-khaki.vercel.app/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Visit SoloDiary website"
+                    className="inline-flex items-center justify-center rounded-none overflow-hidden active:opacity-50"
+                  >
+                    <QRCodeSVG
+                      value="https://solo-diary-khaki.vercel.app/"
+                      size={54}
+                      level="M"
+                      includeMargin={false}
+                      imageSettings={{
+                        src: solodiarySvgDataUrl,
+                        height: 15,
+                        width: 15,
+                        excavate: true,
+                      }}
+                    />
+                  </a>
+                </div>
+                <div className="flex flex-col items-center">
+                  <span className="text-[6px] font-semibold text-slate-400 uppercase tracking-widest">
+                    Scan to Visit
+                  </span>
+                  <span className="text-[5px] font-medium text-slate-300 lowercase">solodiary website</span>
+                </div>
+              </div>
+            </div>
+
+            <span className="text-[6px] font-medium text-slate-300 text-center mt-1">
+              &copy; {currentYearNum} • <span className="text-green-300">SoloDiary</span> @{' '}
+              <span className="text-blue-300">Raj Prajapati</span> • Lite Preview
+            </span>
+          </div>
+        )}
         </div>
       )}
 

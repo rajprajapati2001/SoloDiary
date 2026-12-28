@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { KeySquare, Trash2, Edit2, CalendarSync, Check, GripVertical, SquareCheckBig, Square, MinusSquare, Search, Paperclip, Plus, X, FolderKanban, Play, FolderPlus, Key } from 'lucide-react';
+import { KeySquare, Trash2, Edit2, CalendarSync, Check, GripVertical, SquareCheckBig, Square, MinusSquare, Search, Paperclip, Plus, X, FolderKanban, Play, FolderPlus, Key, FileJson as FileBraces, AlertCircle, CheckCircle2, RotateCcw, Copy } from 'lucide-react';
 import { AutoTemplate, ActivityEntry, ActivityTemplate, Goal } from '../types';
 import { getDB } from '../db';
 import { getCurrencySymbol } from '../constants';
@@ -322,6 +322,36 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
   const [editingTabName, setEditingTabName] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 
+  // Bulk Code Import Modal state
+  const DEFAULT_CODE_SAMPLE = `// AutoFill Code — Quickly create Tabs & Activity Keys
+// Format:
+//   tab: Tab Name
+//   rec: CODE | Name | Time or From-To | Points | Description | Debit | Credit | Currency | URL | Enabled
+//
+// Tips:
+// - Lines starting with // or # are ignored
+// - Minimum fields: rec: CODE | Name | Time | Points
+// - Use From-To (e.g. 06:30-07:30) for long events
+// - Duplicate tab names append keys into that existing tab
+
+tab: Morning Routine
+rec: WAKE | Wake Up Early | 06:00 | 15 | Drank water & stretched | 0 | 0 | INR | | true
+rec: GYM | Workout Session | 06:30-07:30 | 35 | Strength training | 0 | 0 | INR | | true
+rec: READ | Morning Reading | 07:45-08:15 | 20 | Read 15 pages | 0 | 0 | INR | | true
+
+tab: Daily Expenses
+rec: FOOD | Breakfast | 08:30 | 5 | Healthy meal | 120 | 0 | INR | | true
+rec: SIDE | Freelance Tip | 18:00 | 20 | Client bonus | 0 | 500 | INR | https://example.com | true`;
+
+  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
+  const [codeModalTabId, setCodeModalTabId] = useState<string | null>(null);
+  const [codeText, setCodeText] = useState(DEFAULT_CODE_SAMPLE);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeSuccess, setCodeSuccess] = useState<string | null>(null);
+  const [isRunningCode, setIsRunningCode] = useState(false);
+  const [isCodeCopied, setIsCodeCopied] = useState(false);
+  const codeGutterRef = React.useRef<HTMLDivElement>(null);
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -410,6 +440,7 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
     if (!newTabName.trim()) return;
     const db = await getDB();
     const newTab: AutoTab = {
+      id: generateShortId(),
       isTab: true,
       name: newTabName.trim(),
       order: tabs.length,
@@ -419,6 +450,435 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
     setNewTabName('');
     await fetchTemplates();
     setActiveTabId(newTabId as string);
+  };
+
+  interface ParsedCodeTab {
+    name: string;
+    records: Array<{
+      isLongEvent: boolean;
+      fromTime: string;
+      toTime: string;
+      code: string;
+      name: string;
+      points: number;
+      description: string;
+      debit: number;
+      credit: number;
+      moneyCode: string;
+      attachment: string;
+      isEnabled: boolean;
+    }>;
+  }
+
+  const parseAutoFillCode = (raw: string): { tabs: ParsedCodeTab[]; error: string | null } => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { tabs: [], error: 'Please enter some code before running.' };
+
+    // Optional JSON support: { tabs: [...] } or [ { name, records/keys/items: [...] } ]
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed.tabs) ? parsed.tabs : [parsed];
+        const outTabs: ParsedCodeTab[] = [];
+        for (const item of list) {
+          const tabName = String(item?.name || item?.tab || '').trim();
+          const rawRecs = item?.records || item?.keys || item?.items || [];
+          if (!tabName && !Array.isArray(rawRecs)) continue;
+          const records = (Array.isArray(rawRecs) ? rawRecs : []).map((r: any) => {
+            const timeVal = String(r?.time || r?.fromTime || '09:00').trim();
+            const isRange = timeVal.includes('-') && !r?.toTime;
+            const [fRaw, tRaw] = isRange ? timeVal.split('-').map((s: string) => s.trim()) : [timeVal, String(r?.toTime || '').trim()];
+            const isLongEvent = Boolean(r?.isLongEvent ?? (isRange || (!!tRaw && tRaw !== fRaw)));
+            return {
+              isLongEvent,
+              fromTime: fRaw || '09:00',
+              toTime: isLongEvent ? (tRaw || fRaw || '09:00') : (tRaw || fRaw || '09:00'),
+              code: String(r?.code || 'ACT').trim().toUpperCase(),
+              name: String(r?.name || 'Untitled Activity').trim(),
+              points: Number(r?.points ?? 0) || 0,
+              description: String(r?.description || r?.desc || '').trim(),
+              debit: Number(r?.debit ?? 0) || 0,
+              credit: Number(r?.credit ?? 0) || 0,
+              moneyCode: String(r?.moneyCode || r?.currency || 'INR').trim().toUpperCase() || 'INR',
+              attachment: String(r?.attachment || r?.url || '').trim(),
+              isEnabled: r?.isEnabled === undefined ? true : Boolean(r.isEnabled),
+            };
+          });
+          outTabs.push({ name: tabName || 'Imported Tab', records });
+        }
+        return { tabs: outTabs, error: outTabs.length ? null : 'JSON did not contain any valid tabs or records.' };
+      } catch (err: any) {
+        return { tabs: [], error: `Invalid JSON: ${err?.message || 'Could not parse JSON'}` };
+      }
+    }
+
+    // Simple line-based syntax: tab: ... / rec: ...
+    const lines = trimmed.split(/\r?\n/);
+    const outTabs: ParsedCodeTab[] = [];
+    let currentTab: ParsedCodeTab | null = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+
+      const tabMatch = line.match(/^tab\s*:\s*(.+)$/i);
+      if (tabMatch) {
+        const name = tabMatch[1].trim();
+        if (!name) return { tabs: [], error: `Line ${i + 1}: Tab name cannot be empty.` };
+        const existingGroup = outTabs.find(t => t.name.toLowerCase() === name.toLowerCase());
+        if (existingGroup) {
+          currentTab = existingGroup;
+        } else {
+          currentTab = { name, records: [] };
+          outTabs.push(currentTab);
+        }
+        continue;
+      }
+
+      const recMatch = line.match(/^rec\s*:\s*(.+)$/i);
+      if (recMatch) {
+        const parts = recMatch[1].split('|').map(p => p.trim());
+        if (parts.length < 2 || !parts[0] || !parts[1]) {
+          return {
+            tabs: [],
+            error: `Line ${i + 1}: Invalid record. Use at least "rec: CODE | Name | Time | Points".`,
+          };
+        }
+        const code = parts[0].toUpperCase();
+        const name = parts[1];
+        const rawTime = parts[2] || '09:00';
+        const isRange = rawTime.includes('-');
+        const [fromPart, toPart] = isRange
+          ? rawTime.split('-').map(s => s.trim())
+          : [rawTime.trim(), rawTime.trim()];
+        const points = parts[3] !== undefined && parts[3] !== '' ? Number(parts[3]) : 0;
+        if (Number.isNaN(points)) {
+          return { tabs: [], error: `Line ${i + 1}: Points "${parts[3]}" is not a valid number.` };
+        }
+        const description = parts[4] || '';
+        const debit = parts[5] !== undefined && parts[5] !== '' ? Number(parts[5]) : 0;
+        const credit = parts[6] !== undefined && parts[6] !== '' ? Number(parts[6]) : 0;
+        if (Number.isNaN(debit) || Number.isNaN(credit)) {
+          return { tabs: [], error: `Line ${i + 1}: Debit/Credit must be numeric.` };
+        }
+        const moneyCode = (parts[7] || 'INR').toUpperCase();
+        const attachment = parts[8] || '';
+        const enabledRaw = (parts[9] ?? 'true').toLowerCase();
+        const isEnabled = !['false', '0', 'no', 'off'].includes(enabledRaw);
+
+        if (!currentTab) {
+          const fallbackName = tabs.find(t => t.id === activeTabId)?.name || tabs[0]?.name || 'General';
+          currentTab = { name: fallbackName, records: [] };
+          outTabs.push(currentTab);
+        }
+
+        currentTab.records.push({
+          isLongEvent: isRange && !!fromPart && !!toPart && fromPart !== toPart,
+          fromTime: fromPart || '09:00',
+          toTime: toPart || fromPart || '09:00',
+          code,
+          name,
+          points,
+          description,
+          debit: debit || 0,
+          credit: credit || 0,
+          moneyCode,
+          attachment,
+          isEnabled,
+        });
+        continue;
+      }
+
+      return {
+        tabs: [],
+        error: `Line ${i + 1}: Unrecognized syntax "${line.slice(0, 40)}". Start lines with "tab:" or "rec:".`,
+      };
+    }
+
+    if (outTabs.length === 0) {
+      return { tabs: [], error: 'No tabs or records found. Add "tab:" and "rec:" lines.' };
+    }
+    return { tabs: outTabs, error: null };
+  };
+
+  const liveCodeSummary = parseAutoFillCode(codeText);
+
+  const serializeTabToCode = (tabId: string): string => {
+    const tab = tabs.find(t => t.id === tabId);
+    if (!tab) return DEFAULT_CODE_SAMPLE;
+    const keys = templates
+      .filter(t => (t as any).tabId === tabId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+    const cleanPipe = (val?: string) => (val || '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '/').trim();
+
+    const lines = [
+      `// Tab Code — Copy, edit, and click Save Code to update`,
+      `// Format: rec: CODE | Name | Time or From-To | Points | Description | Debit | Credit | Currency | URL | Enabled`,
+      ``,
+      `tab: ${tab.name}`,
+    ];
+
+    keys.forEach(k => {
+      const timeStr = k.isLongEvent
+        ? `${k.fromTime || '09:00'}-${k.toTime || k.fromTime || '09:00'}`
+        : k.fromTime || k.toTime || '09:00';
+      const desc = cleanPipe(k.description);
+      const debit = k.debit ?? 0;
+      const credit = k.credit ?? 0;
+      const moneyCode = (k.moneyCode || 'INR').toUpperCase();
+      const attachment = cleanPipe(k.attachment);
+      const isEnabled = k.isEnabled !== false;
+      const hasExtras = desc || debit !== 0 || credit !== 0 || moneyCode !== 'INR' || attachment || !isEnabled;
+
+      if (hasExtras) {
+        lines.push(
+          `rec: ${cleanPipe(k.code)} | ${cleanPipe(k.name)} | ${timeStr} | ${k.points ?? 0} | ${desc} | ${debit} | ${credit} | ${moneyCode} | ${attachment} | ${isEnabled}`
+        );
+      } else {
+        lines.push(`rec: ${cleanPipe(k.code)} | ${cleanPipe(k.name)} | ${timeStr} | ${k.points ?? 0}`);
+      }
+    });
+
+    return lines.join('\n');
+  };
+
+  const openCodeModalForImport = () => {
+    setCodeModalTabId(null);
+    setCodeError(null);
+    setCodeSuccess(null);
+    setIsCodeCopied(false);
+    setCodeText(DEFAULT_CODE_SAMPLE);
+    setIsCodeModalOpen(true);
+  };
+
+  const openCodeModalForTab = (tabId: string) => {
+    setCodeModalTabId(tabId);
+    setCodeError(null);
+    setCodeSuccess(null);
+    setIsCodeCopied(false);
+    setCodeText(serializeTabToCode(tabId));
+    setIsCodeModalOpen(true);
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(codeText);
+      } else {
+        const temp = document.createElement('textarea');
+        temp.value = codeText;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+      }
+      setIsCodeCopied(true);
+      setTimeout(() => setIsCodeCopied(false), 1800);
+    } catch {
+      setCodeError('Could not copy automatically. Please select and copy the code.');
+    }
+  };
+
+  const handleRunCode = async () => {
+    setCodeError(null);
+    setCodeSuccess(null);
+    const { tabs: parsedTabs, error } = parseAutoFillCode(codeText);
+    if (error) {
+      setCodeError(error);
+      return;
+    }
+
+    setIsRunningCode(true);
+    try {
+      const db = await getDB();
+      const tx = db.transaction('auto_templates', 'readwrite');
+
+      // Tab Edit Mode: replace the opened tab's name & keys with the edited code
+      if (codeModalTabId) {
+        const targetTab = tabs.find(t => t.id === codeModalTabId);
+        if (!targetTab) {
+          setCodeError('The selected tab no longer exists.');
+          return;
+        }
+
+        const primaryGroup = parsedTabs[0];
+        const updatedTab: AutoTab = {
+          ...targetTab,
+          name: primaryGroup.name || targetTab.name,
+        };
+        await tx.store.put(updatedTab);
+
+        // Remove old keys in this tab before writing the edited set
+        const oldKeys = templates.filter(k => (k as any).tabId === codeModalTabId);
+        await Promise.all(oldKeys.map(k => tx.store.delete(k.id)));
+
+        let updatedKeysCount = 0;
+        for (let i = 0; i < primaryGroup.records.length; i++) {
+          const rec = primaryGroup.records[i];
+          const savedKey: AutoTemplate = {
+            id: generateShortId(),
+            isLongEvent: rec.isLongEvent,
+            fromTime: rec.fromTime,
+            toTime: rec.toTime,
+            code: rec.code,
+            name: rec.name,
+            points: rec.points,
+            description: rec.description,
+            attachment: rec.attachment,
+            debit: rec.debit,
+            credit: rec.credit,
+            moneyCode: rec.moneyCode,
+            isEnabled: rec.isEnabled,
+            order: i,
+            tabId: targetTab.id,
+          };
+          await tx.store.put(savedKey);
+          updatedKeysCount += 1;
+        }
+
+        // If extra tab: blocks were also pasted, create/append them cleanly
+        let extraTabsCount = 0;
+        let extraKeysCount = 0;
+        const existingTabsByLower = new Map<string, AutoTab>();
+        tabs.forEach(t => existingTabsByLower.set((t.id === updatedTab.id ? updatedTab.name : t.name).toLowerCase(), t.id === updatedTab.id ? updatedTab : t));
+        const tabOrderCounts = new Map<string, number>();
+        tabs.forEach(t => {
+          tabOrderCounts.set(t.id, t.id === updatedTab.id ? updatedKeysCount : templates.filter(k => (k as any).tabId === t.id).length);
+        });
+        let nextTabOrder = tabs.length;
+
+        for (let g = 1; g < parsedTabs.length; g++) {
+          const group = parsedTabs[g];
+          let extraTab = existingTabsByLower.get(group.name.toLowerCase());
+          if (!extraTab) {
+            extraTab = {
+              id: generateShortId(),
+              isTab: true,
+              name: group.name,
+              order: nextTabOrder++,
+            };
+            await tx.store.put(extraTab);
+            existingTabsByLower.set(group.name.toLowerCase(), extraTab);
+            tabOrderCounts.set(extraTab.id, 0);
+            extraTabsCount += 1;
+          }
+          let nextKeyOrder = tabOrderCounts.get(extraTab.id) ?? 0;
+          for (const rec of group.records) {
+            const newKey: AutoTemplate = {
+              id: generateShortId(),
+              isLongEvent: rec.isLongEvent,
+              fromTime: rec.fromTime,
+              toTime: rec.toTime,
+              code: rec.code,
+              name: rec.name,
+              points: rec.points,
+              description: rec.description,
+              attachment: rec.attachment,
+              debit: rec.debit,
+              credit: rec.credit,
+              moneyCode: rec.moneyCode,
+              isEnabled: rec.isEnabled,
+              order: nextKeyOrder++,
+              tabId: extraTab.id,
+            };
+            await tx.store.put(newKey);
+            extraKeysCount += 1;
+          }
+          tabOrderCounts.set(extraTab.id, nextKeyOrder);
+        }
+
+        await tx.done;
+        await fetchTemplates();
+        setActiveTabId(targetTab.id);
+        setPopupTabId(targetTab.id);
+        setCodeSuccess(
+          `Saved ${updatedKeysCount} key${updatedKeysCount !== 1 ? 's' : ''} to "${updatedTab.name}"${
+            extraKeysCount > 0 ? ` (+${extraKeysCount} in ${extraTabsCount} extra tab${extraTabsCount !== 1 ? 's' : ''})` : ''
+          }!`
+        );
+        setTimeout(() => {
+          setIsCodeModalOpen(false);
+          setCodeModalTabId(null);
+          setCodeSuccess(null);
+        }, 650);
+        return;
+      }
+
+      // Import Mode: create new tabs or append keys to existing matching tabs
+      const existingTabsByLower = new Map<string, AutoTab>();
+      tabs.forEach(t => existingTabsByLower.set(t.name.toLowerCase(), t));
+      const tabOrderCounts = new Map<string, number>();
+      tabs.forEach(t => {
+        tabOrderCounts.set(t.id, templates.filter(k => (k as any).tabId === t.id).length);
+      });
+
+      let nextTabOrder = tabs.length;
+      let createdTabsCount = 0;
+      let createdKeysCount = 0;
+      let lastTabId = activeTabId;
+
+      for (const group of parsedTabs) {
+        let targetTab = existingTabsByLower.get(group.name.toLowerCase());
+        if (!targetTab) {
+          targetTab = {
+            id: generateShortId(),
+            isTab: true,
+            name: group.name,
+            order: nextTabOrder++,
+          };
+          await tx.store.put(targetTab);
+          existingTabsByLower.set(group.name.toLowerCase(), targetTab);
+          tabOrderCounts.set(targetTab.id, 0);
+          createdTabsCount += 1;
+        }
+        lastTabId = targetTab.id;
+
+        let nextKeyOrder = tabOrderCounts.get(targetTab.id) ?? 0;
+        for (const rec of group.records) {
+          const newKey: AutoTemplate = {
+            id: generateShortId(),
+            isLongEvent: rec.isLongEvent,
+            fromTime: rec.fromTime,
+            toTime: rec.toTime,
+            code: rec.code,
+            name: rec.name,
+            points: rec.points,
+            description: rec.description,
+            attachment: rec.attachment,
+            debit: rec.debit,
+            credit: rec.credit,
+            moneyCode: rec.moneyCode,
+            isEnabled: rec.isEnabled,
+            order: nextKeyOrder++,
+            tabId: targetTab.id,
+          };
+          await tx.store.put(newKey);
+          createdKeysCount += 1;
+        }
+        tabOrderCounts.set(targetTab.id, nextKeyOrder);
+      }
+
+      await tx.done;
+      await fetchTemplates();
+      if (lastTabId) setActiveTabId(lastTabId);
+      setCodeSuccess(
+        `Inserted ${createdKeysCount} key${createdKeysCount !== 1 ? 's' : ''}${
+          createdTabsCount > 0 ? ` and ${createdTabsCount} new tab${createdTabsCount !== 1 ? 's' : ''}` : ''
+        } successfully!`
+      );
+      setTimeout(() => {
+        setIsCodeModalOpen(false);
+        setCodeSuccess(null);
+      }, 650);
+    } catch (err: any) {
+      console.error('AutoFill Code import failed:', err);
+      setCodeError(err?.message || 'Failed to save data. Please check your syntax and try again.');
+    } finally {
+      setIsRunningCode(false);
+    }
   };
 
   const handleRenameTab = async () => {
@@ -662,13 +1122,28 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
           </div>
           
 
-            <button
-              onClick={() => { setIsAddingTab(true); setNewTabName(''); }}
-              className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-violet-600 hover:text-violet-755 dark:text-violet-400 dark:hover:text-violet-300 transition-colors bg-violet-50 dark:bg-violet-950/40 px-3 py-1.5 rounded-xl border border-violet-100 dark:border-violet-900/40"
-            >
-              <FolderPlus size={22} />
-              <span>Add Tab</span>
-            </button>
+<div className="flex items-center gap-2 shrink-0">
+  <button
+    type="button"
+    onClick={() => { setIsAddingTab(true); setNewTabName(''); }}
+    title="Add Tab"
+    aria-label="Add Tab"
+    className="h-9 flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-violet-600 hover:text-violet-700 dark:text-violet-400 dark:hover:text-violet-300 transition-all bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/40 px-2.5 sm:px-3 rounded-xl border border-violet-200/70 dark:border-violet-900/40 active:scale-95"
+  >
+    <FolderPlus size={18} className="shrink-0" />
+    <span className="hidden sm:inline">Add Tab</span>
+  </button>
+
+  <button
+    type="button"
+    onClick={openCodeModalForImport}
+    title="Add Tabs & Entries via Code"
+    aria-label="Open AutoFill Code Editor"
+    className="h-9 w-9 flex items-center justify-center text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-all bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 rounded-xl border border-emerald-200/70 dark:border-emerald-800/60 active:scale-95"
+  >
+    <FileBraces size={18} className="shrink-0" />
+  </button>
+</div>
             </>
           ) : (
 <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -816,43 +1291,56 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
     />
   </div>
 
-  {/* Select All Checkbox (right side) */}
-  {tabTemplates.length > 0 && (
-    <label className="flex items-center gap-2 cursor-pointer select-none shrink-0 group">
-      <div className="relative flex items-center justify-center w-5 h-5">
-        {/* Hidden native input, handles behavior only */}
-        <input
-          type="checkbox"
-          className="sr-only" 
-          checked={tabAllSelected}
-          ref={el => {
-            if (el) el.indeterminate = tabSomeSelected;
-          }}
-          onChange={(e) => handleToggleAllInTab(e.target.checked)}
-        />
+  {/* Right side: Tab Code Button (left of Selection) + Select All / Deselect All */}
+  <div className="flex items-center gap-2.5 shrink-0">
+    <button
+      type="button"
+      onClick={() => openCodeModalForTab(popupTabId)}
+      title="View, copy & edit this tab's code"
+      aria-label="View or edit tab code"
+      className="flex items-center justify-center p-1.5 text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-all bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 rounded-lg border border-emerald-200/70 dark:border-emerald-800/60 active:scale-95"
+    >
+      <FileBraces size={17} />
+    </button>
+
+    {/* Select All Checkbox */}
+    {tabTemplates.length > 0 && (
+      <label className="flex items-center gap-2 cursor-pointer select-none shrink-0 group">
+        <div className="relative flex items-center justify-center w-5 h-5">
+          {/* Hidden native input, handles behavior only */}
+          <input
+            type="checkbox"
+            className="sr-only" 
+            checked={tabAllSelected}
+            ref={el => {
+              if (el) el.indeterminate = tabSomeSelected;
+            }}
+            onChange={(e) => handleToggleAllInTab(e.target.checked)}
+          />
+          
+          {/* State 1: All Selected */}
+          {tabAllSelected && !tabSomeSelected && (
+            <SquareCheckBig size={20} className="text-violet-600 dark:text-violet-400 transition-transform scale-100 group-hover:scale-105" />
+          )}
+
+          {/* State 2: Some Selected (Indeterminate) */}
+          {tabSomeSelected && (
+            <MinusSquare size={20} className="text-violet-500 dark:text-violet-400 transition-transform scale-100 group-hover:scale-105" />
+          )}
+
+          {/* State 3: None Selected */}
+          {!tabAllSelected && !tabSomeSelected && (
+            <Square size={20} className="text-gray-400 dark:text-slate-500 transition-colors group-hover:text-violet-500 dark:group-hover:text-violet-400" />
+          )}
+        </div>
         
-        {/* State 1: All Selected */}
-        {tabAllSelected && !tabSomeSelected && (
-          <SquareCheckBig size={20} className="text-violet-600 dark:text-violet-400 transition-transform scale-100 group-hover:scale-105" />
-        )}
-
-        {/* State 2: Some Selected (Indeterminate) */}
-        {tabSomeSelected && (
-          <MinusSquare size={20} className="text-violet-500 dark:text-violet-400 transition-transform scale-100 group-hover:scale-105" />
-        )}
-
-        {/* State 3: None Selected */}
-        {!tabAllSelected && !tabSomeSelected && (
-          <Square size={20} className="text-gray-400 dark:text-slate-500 transition-colors group-hover:text-violet-500 dark:group-hover:text-violet-400" />
-        )}
-      </div>
-      
-        {/* Hidden text on mobile view ('hidden sm:inline') */}
-        <span className="hidden sm:inline text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 transition-colors group-hover:text-violet-600 dark:group-hover:text-violet-400">
-          {tabAllSelected ? 'Deselect All' : 'Select All'}
-        </span>
-    </label>
-  )}
+          {/* Hidden text on mobile view ('hidden sm:inline') */}
+          <span className="hidden sm:inline text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-slate-400 transition-colors group-hover:text-violet-600 dark:group-hover:text-violet-400">
+            {tabAllSelected ? 'Deselect All' : 'Select All'}
+          </span>
+      </label>
+    )}
+  </div>
 </div>
 
                   {/* Scrollable list of keys */}
@@ -946,6 +1434,182 @@ const AutoFill: React.FC<AutoFillProps> = ({ onAddEntries, templates: activityTe
             createdAt: Date.now()
           } : null}
         />
+      )}
+      {/* AutoFill Code Editor Modal (long index bar for rapid Tab & Entry import) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {isCodeModalOpen && (
+            <>
+              <motion.div
+                key="code-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => !isRunningCode && setIsCodeModalOpen(false)}
+                className="fixed inset-0 z-[160] bg-black/75 backdrop-blur-[2px] cursor-pointer"
+              />
+
+              <motion.div
+                key="code-modal"
+                initial={{ opacity: 0, scale: 0.96, y: 18 }}
+                animate={{ opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 300, damping: 28 } }}
+                exit={{ opacity: 0, scale: 0.96, y: 18, transition: { duration: 0.16 } }}
+                className="fixed inset-0 z-[161] flex items-center justify-center p-2 sm:p-4 pointer-events-none"
+              >
+                <div className="bg-slate-950 border border-slate-800 rounded-[1.75rem] shadow-2xl w-full max-w-3xl h-[82dvh] max-h-[760px] flex flex-col overflow-hidden pointer-events-auto">
+                  {/* Modal Header */}
+                  <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-900/80 shrink-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0">
+                        <FileBraces size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-base font-black uppercase tracking-tight text-white leading-none truncate">
+                          {codeModalTabId
+                            ? `${tabs.find(t => t.id === codeModalTabId)?.name || 'Tab'} • Code`
+                            : 'AutoFill Code Index'}
+                        </h3>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1 truncate">
+                          {codeModalTabId
+                            ? 'View, copy, edit & save this tab directly'
+                            : 'Paste or write tab: & rec: lines to bulk insert'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleCopyCode}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                          isCodeCopied
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        }`}
+                        title="Copy code"
+                      >
+                        {isCodeCopied ? <Check size={12} /> : <Copy size={12} />}
+                        <span className="hidden sm:inline">{isCodeCopied ? 'Copied' : 'Copy'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCodeText(codeModalTabId ? serializeTabToCode(codeModalTabId) : DEFAULT_CODE_SAMPLE);
+                          setCodeError(null);
+                          setCodeSuccess(null);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                        title={codeModalTabId ? 'Reset to saved tab code' : 'Reset to sample code'}
+                      >
+                        <RotateCcw size={12} />
+                        <span className="hidden sm:inline">{codeModalTabId ? 'Reset' : 'Sample'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRunningCode}
+                        onClick={() => {
+                          setIsCodeModalOpen(false);
+                          setCodeModalTabId(null);
+                        }}
+                        className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Syntax Bar */}
+                  <div className="px-4 py-2 bg-slate-900/50 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 shrink-0">
+                    <span className="truncate">
+                      <span className="text-emerald-400 font-bold">rec:</span> CODE | Name | Time | Pts | Desc | Debit | Credit | Currency | URL | Enabled
+                    </span>
+                    <span className="text-slate-300 font-bold shrink-0">
+                      {liveCodeSummary.error
+                        ? '0 ready'
+                        : `${liveCodeSummary.tabs.length} tab${liveCodeSummary.tabs.length !== 1 ? 's' : ''} • ${liveCodeSummary.tabs.reduce((s, t) => s + t.records.length, 0)} keys`}
+                    </span>
+                  </div>
+
+                  {/* Tall Code Index Bar Editor with Line Numbers */}
+                  <div className="flex-1 min-h-0 flex bg-slate-950 overflow-hidden">
+                    <div
+                      ref={codeGutterRef}
+                      aria-hidden="true"
+                      className="select-none py-3.5 pl-3 pr-2.5 bg-slate-900/40 border-r border-slate-800/80 text-right font-mono text-[12px] leading-6 text-slate-600 overflow-hidden shrink-0"
+                    >
+                      {codeText.split('\n').map((_, idx) => (
+                        <div key={idx}>{idx + 1}</div>
+                      ))}
+                    </div>
+                    <textarea
+                      value={codeText}
+                      onChange={e => {
+                        setCodeText(e.target.value);
+                        if (codeError) setCodeError(null);
+                      }}
+                      onScroll={e => {
+                        if (codeGutterRef.current) {
+                          codeGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                        }
+                      }}
+                      spellCheck={false}
+                      placeholder="tab: Routine&#10;rec: WAKE | Wake Up | 06:00 | 15"
+                      className="flex-1 w-full h-full py-3.5 px-3.5 bg-transparent text-emerald-100 placeholder:text-slate-600 font-mono text-[12px] leading-6 outline-none resize-none overflow-auto whitespace-pre"
+                    />
+                  </div>
+
+                  {/* Status Feedback Banner */}
+                  {(codeError || codeSuccess) && (
+                    <div
+                      className={`px-4 py-2.5 text-xs font-bold flex items-center gap-2 border-t shrink-0 ${
+                        codeError
+                          ? 'bg-red-950/60 border-red-800/70 text-red-300'
+                          : 'bg-emerald-950/60 border-emerald-800/70 text-emerald-300'
+                      }`}
+                    >
+                      {codeError ? <AlertCircle size={15} className="shrink-0" /> : <CheckCircle2 size={15} className="shrink-0" />}
+                      <span className="truncate">{codeError || codeSuccess}</span>
+                    </div>
+                  )}
+
+                  {/* Footer Actions: Cancel | Run Code / Save Code */}
+                  <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-900/90 flex items-center justify-end gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isRunningCode}
+                      onClick={() => {
+                        setIsCodeModalOpen(false);
+                        setCodeModalTabId(null);
+                      }}
+                      className="px-5 py-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs uppercase tracking-wider transition-all active:scale-95 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRunningCode || !codeText.trim()}
+                      onClick={handleRunCode}
+                      className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-emerald-900/40 transition-all active:scale-95 disabled:opacity-50"
+                    >
+                      {codeModalTabId ? <Check size={14} strokeWidth={3} /> : <Play size={14} fill="currentColor" />}
+                      <span>
+                        {isRunningCode
+                          ? codeModalTabId
+                            ? 'Saving...'
+                            : 'Running...'
+                          : codeModalTabId
+                            ? 'Save Code'
+                            : 'Run Code'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body
       )}
     </div>
   );
